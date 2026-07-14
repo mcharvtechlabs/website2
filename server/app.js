@@ -7,6 +7,7 @@ import express from 'express';
 import cors from 'cors';
 import morgan from 'morgan';
 import dotenv from 'dotenv';
+import PDFDocument from 'pdfkit';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import rateLimit from 'express-rate-limit';
@@ -93,6 +94,7 @@ app.get('/api/status', (req, res) => {
     portal: 'OK',
     invoiceGenerator: process.env.INVOICE_PORT || 'not configured',
     reportGenerator: process.env.REPORT_PORT || 'not configured',
+    letterGenerator: 'available',
     timestamp: new Date().toISOString()
   });
 });
@@ -118,6 +120,188 @@ app.use('/apps/resume-builder', express.static(join(rootDir, 'apps/resume-builde
 
 // Serve TDS Manager (frontend only)
 app.use('/apps/tds-manager', express.static(join(rootDir, 'apps/tds-manager/frontend')));
+
+// Serve Letter Generator (frontend only)
+app.use('/apps/letter-generator', express.static(join(rootDir, 'apps/letter-generator/frontend')));
+
+// ========== LETTER GENERATOR API ==========
+
+// API endpoint to generate letter (returns PDF)
+app.post('/api/generate-letter', (req, res) => {
+  try {
+    const {
+      companyName,
+      companyAddress,
+      companyEmail,
+      companyPhone,
+      recipientName,
+      recipientAddress,
+      subject,
+      salutation,
+      body,
+      closingStatement,
+      senderName,
+      senderTitle,
+      place,
+      date
+    } = req.body;
+
+    // Create PDF with professional styling
+    const doc = new PDFDocument({
+      margin: 40,
+      bufferPages: true
+    });
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', 'attachment; filename="letter.pdf"');
+
+    doc.pipe(res);
+
+    // Professional Letterhead with Logo
+    const logoPath = join(rootDir, 'apps/letter-generator/frontend/company-logo.jpg');
+    
+    try {
+      // Add logo if it exists
+      if (require('fs').existsSync(logoPath)) {
+        doc.image(logoPath, 40, 30, { width: 100 });
+      }
+    } catch (err) {
+      console.error('Logo not found:', err);
+    }
+
+    // Company Header on the right
+    doc.fontSize(16).font('Helvetica-Bold').fillColor('#1a3a52').text(companyName, 150, 40, { align: 'left' });
+    doc.fontSize(9).font('Helvetica').fillColor('#666666');
+    doc.text(companyAddress, 150, 70);
+    doc.text(`📧 ${companyEmail}`, 150, 88);
+    doc.text(`📱 ${companyPhone}`, 150, 103);
+    
+    // Gold divider line
+    doc.strokeColor('#d4af37').lineWidth(2).moveTo(40, 140).lineTo(555, 140).stroke();
+    doc.moveDown(2);
+
+    // Date
+    doc.fontSize(10).font('Helvetica').fillColor('#333333');
+    doc.text(`${date}`, { align: 'left' });
+    doc.moveDown(0.8);
+
+    // Recipient Address (To:)
+    doc.fontSize(10).font('Helvetica-Bold').text('To:', { align: 'left' });
+    doc.font('Helvetica').text(recipientName);
+    doc.text(recipientAddress);
+    doc.moveDown(0.8);
+
+    // Subject Line
+    doc.fontSize(11).font('Helvetica-Bold').fillColor('#1a3a52');
+    doc.text(`Subject: ${subject}`, { align: 'left' });
+    doc.moveDown(0.8);
+
+    // Salutation
+    doc.fontSize(11).font('Helvetica').fillColor('#333333');
+    doc.text(`${salutation},`);
+    doc.moveDown(0.6);
+
+    // Body
+    doc.fontSize(10.5).font('Helvetica').fillColor('#333333');
+    doc.text(body, {
+      align: 'left',
+      lineGap: 4,
+      width: 475
+    });
+    doc.moveDown(0.8);
+
+    // Closing
+    doc.fontSize(10).font('Helvetica').text(closingStatement);
+    doc.moveDown(1.5);
+
+    // Signature area (space for handwritten signature)
+    doc.moveTo(40, doc.y).lineTo(200, doc.y).stroke();
+    doc.moveDown(0.3);
+    doc.font('Helvetica').text(senderName);
+    doc.text(senderTitle);
+
+    // Place and date footer
+    doc.moveDown(0.5);
+    doc.fontSize(9).font('Helvetica').fillColor('#666666');
+    doc.text(`Place: ${place}`, { align: 'left'});
+
+    doc.end();
+
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// API endpoint to preview letter (returns JSON with HTML content)
+app.post('/api/preview-letter', (req, res) => {
+  try {
+    const {
+      companyName,
+      companyAddress,
+      companyEmail,
+      companyPhone,
+      recipientName,
+      recipientAddress,
+      subject,
+      salutation,
+      body,
+      closingStatement,
+      senderName,
+      senderTitle,
+      place,
+      date
+    } = req.body;
+
+    const letterContent = `
+      <div class="letter-container">
+        <!-- Professional Letterhead -->
+        <div class="letterhead">
+          <div class="letterhead-content">
+            <img src="http://localhost:3000/apps/letter-generator/company-logo.jpg" alt="Company Logo" class="logo" style="width: 80px; height: auto;">
+            <div class="company-header">
+              <h2>${companyName}</h2>
+              <p class="company-details">${companyAddress}</p>
+              <p class="company-contact">📧 ${companyEmail} | 📱 ${companyPhone}</p>
+            </div>
+          </div>
+          <hr class="divider">
+        </div>
+        
+        <div class="letter-body">
+          <div class="date">${date}</div>
+          
+          <div class="recipient">
+            <strong>To:</strong><br>
+            ${recipientName}<br>
+            ${recipientAddress}
+          </div>
+          
+          <div class="subject"><strong>Subject: ${subject}</strong></div>
+          
+          <div class="salutation">${salutation},</div>
+          
+          <div class="body">${body.replace(/\n/g, '<br>')}</div>
+          
+          <div class="closing">${closingStatement}</div>
+          
+          <div class="signature">
+            ${senderName}<br>
+            <em>${senderTitle}</em>
+          </div>
+          
+          <div class="place"><strong>Place:</strong> ${place}</div>
+        </div>
+      </div>
+    `;
+
+    res.json({
+      success: true,
+      content: letterContent
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
 
 // AI Chat API
 app.post('/api/chat', apiLimiter, (req, res) => {

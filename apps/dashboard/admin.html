@@ -398,9 +398,13 @@ main::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px;}
         <span class="sidebar-icon">👤</span>
         <span>Resume Builder</span>
       </a>
-      <a class="sidebar-link" onclick="showSection('tds')">
+      <a class="sidebar-link" onclick="showSection('letter')">
         <span class="sidebar-icon">💰</span>
         <span>TDS Manager</span>
+      </a>
+      <a class="sidebar-link" onclick="showSection('letter')">
+        <span class="sidebar-icon">📝</span>
+        <span>Letter Generator</span>
       </a>
     </div>
 
@@ -527,6 +531,26 @@ main::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px;}
           <div class="app-body">
             <p class="app-desc">Manage TDS (Tax Deducted at Source) calculations, compliance tracking, and financial records for FY 2025-26.</p>
             <div class="app-action" onclick="showSection('tds')">
+              <div class="app-action-text">Launch Application →</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Letter Generator -->
+        <div class="app-card">
+          <div class="app-header">
+            <div class="app-header-left">
+              <div class="app-icon">📝</div>
+              <div class="app-header-text">
+                <h3>Letter Generator</h3>
+                <p>Business correspondence</p>
+              </div>
+            </div>
+            <div class="app-status">Active</div>
+          </div>
+          <div class="app-body">
+            <p class="app-desc">Generate professional business letters with customizable templates. Easily edit company info, recipient details, subject, and content. Export as PDF.</p>
+            <div class="app-action" onclick="showSection('letter')">
               <div class="app-action-text">Launch Application →</div>
             </div>
           </div>
@@ -858,7 +882,7 @@ window.addEventListener('load', () => {
 // Section Management
 function showSection(sectionName) {
   // If it's an app section, open modal instead
-  const appSections = ['invoice', 'report', 'resume', 'tds'];
+  const appSections = ['invoice', 'report', 'resume', 'tds', 'letter'];
   if (appSections.includes(sectionName)) {
     openAppModal(sectionName);
     return;
@@ -893,6 +917,10 @@ function openAppModal(appName) {
     'tds': {
       title: '💰 TDS Manager',
       url: '/apps/tds-manager/'
+    },
+    'letter': {
+      title: '📝 Letter Generator',
+      url: '/apps/letter-generator/'
     }
   };
   

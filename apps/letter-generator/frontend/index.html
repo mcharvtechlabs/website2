@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Letter Generator - Mcharv Techlabs</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="container">
+        <header class="header">
+            <div class="header-content">
+                <h1>📄 Letter Generator</h1>
+                <button type="button" class="back-btn" onclick="goBack()">← Back to Dashboard</button>
+            </div>
+        </header>
+
+        <main class="main-content">
+            <div class="content-wrapper">
+                <!-- Form Section (Left) -->
+                <div class="form-section">
+                    <h2>📝 Your Letter</h2>
+                    <form id="letterForm">
+                        <!-- Company Information -->
+                        <div class="form-group">
+                            <label for="companyName">Company Name *</label>
+                            <input type="text" id="companyName" name="companyName" value="MCHARV TECHLABS PRIVATE LIMITED" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="companyAddress">Company Address *</label>
+                            <textarea id="companyAddress" name="companyAddress" rows="2" required>#53, Near Sharada School, Jayanna Layout, Attibeele, Bangalore 562107</textarea>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="companyEmail">Email Address *</label>
+                                <input type="email" id="companyEmail" name="companyEmail" value="info@mcharvtechlabs.com" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="companyPhone">Phone Number *</label>
+                                <input type="tel" id="companyPhone" name="companyPhone" value="+44 7770900667" required>
+                            </div>
+                        </div>
+
+                        <!-- Recipient Information -->
+                        <div class="form-group">
+                            <label for="recipientName">Recipient Name *</label>
+                            <input type="text" id="recipientName" name="recipientName" value="The Assessing Officer / TDS CPC" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="recipientAddress">Recipient Address *</label>
+                            <textarea id="recipientAddress" name="recipientAddress" rows="2" required>Income Tax Department
+Bangalore, Karnataka - 560001</textarea>
+                        </div>
+
+                        <!-- Letter Content -->
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="date">Date *</label>
+                                <input type="date" id="date" name="date" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="subject">Subject Line *</label>
+                                <input type="text" id="subject" name="subject" value="Request for Correction of Assessment Year in TDS Challan" required>
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label for="salutation">Salutation *</label>
+                            <input type="text" id="salutation" name="salutation" value="Dear Sir/Madam" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="body">Letter Body *</label>
+                            <textarea id="body" name="body" rows="6" required>We wish to bring to your kind attention that while depositing TDS for our company, an inadvertent error occurred in the challan. Instead of selecting the correct Assessment Year, we mistakenly selected the previous Assessment Year.
+
+The details of the challan are as follows:
+- Challan Serial Number (CIN): 25100700000801ICIC
+- BSR Code: 6390009
+- Date of Payment: 07/10/2025
+- Amount Paid: 1,48,500
+- Incorrect Assessment Year: 2025-26 (Should be 2026-27)
+
+We request you to kindly make the necessary corrections in the Assessment Year for the above challan so that the payment can be correctly reflected in our TDS records. We sincerely regret the inconvenience caused and assure you that such errors will be avoided in the future.</textarea>
+                        </div>
+                        <div class="form-group">
+                            <label for="closingStatement">Closing Statement *</label>
+                            <input type="text" id="closingStatement" name="closingStatement" value="Kindly do the needful at the earliest." required>
+                        </div>
+
+                        <!-- Signature Information -->
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="senderName">Sender Name *</label>
+                                <input type="text" id="senderName" name="senderName" value="For Mcharv Techlabs Pvt Ltd" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="senderTitle">Title/Position *</label>
+                                <input type="text" id="senderTitle" name="senderTitle" value="Director" required>
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label for="place">Place *</label>
+                            <input type="text" id="place" name="place" value="Bangalore" required>
+                        </div>
+
+                        <div class="button-group">
+                            <button type="button" id="previewBtn" class="btn btn-preview">👁️ Preview</button>
+                            <button type="submit" class="btn btn-primary">📥 Download PDF</button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- Preview Panel (Right) -->
+                <div class="preview-panel">
+                    <div class="preview-header">
+                        <h3>📄 Letter Preview</h3>
+                        <div class="preview-toolbar">
+                            <button type="button" id="printBtn" class="preview-btn">🖨️ Print</button>
+                        </div>
+                    </div>
+                    <div class="preview-content" id="previewContent">
+                        <div style="color: var(--text-muted); text-align: center; padding: 60px 20px;">
+                            <p style="font-size: 14px;">Preview will appear here</p>
+                            <p style="font-size: 12px; margin-top: 10px;">Click "Preview" button to see your letter</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Modal Overlay for Smaller Screens -->
+                <!-- REMOVED - Using side panel preview only -->
+            </div>
+        </main>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
