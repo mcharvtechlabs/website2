@@ -254,18 +254,22 @@ app.post('/api/preview-letter', (req, res) => {
 
     const letterContent = `
       <div class="letter-container">
-        <!-- Professional Letterhead -->
-        <div class="letterhead">
-          <div class="letterhead-content">
-            <img src="http://localhost:3000/apps/letter-generator/company-logo.jpg" alt="Company Logo" class="logo" style="width: 80px; height: auto;">
-            <div class="company-header">
-              <h2>${companyName}</h2>
-              <p class="company-details">${companyAddress}</p>
-              <p class="company-contact">📧 ${companyEmail} | 📱 ${companyPhone}</p>
-            </div>
+        <!-- Professional Letterhead Banner -->
+        <div class="letterhead-banner">
+          <div class="letterhead-left">
+            <img src="/apps/letter-generator/frontend/company-logo.jpg" alt="Company Logo" class="logo">
           </div>
-          <hr class="divider">
+          <div class="letterhead-center">
+            <h1>${companyName}</h1>
+            <p class="website">https://mcharvtechlabs.com/</p>
+          </div>
+          <div class="letterhead-right">
+            <p class="address">${companyAddress}</p>
+            <p class="contact">📞 ${companyPhone}</p>
+            <p class="email">📧 ${companyEmail}</p>
+          </div>
         </div>
+        <div class="letterhead-divider"></div>
         
         <div class="letter-body">
           <div class="date">${date}</div>
