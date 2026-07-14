@@ -394,3 +394,71 @@ export const validateInvite = (req, res) => {
     res.status(500).json({ error: 'Failed to validate invite' });
   }
 };
+
+// POST new review via OAuth (Google/LinkedIn login)
+export const submitOAuthReview = (req, res) => {
+  try {
+    if (!req.user) {
+      return res.status(401).json({ error: 'Not authenticated' });
+    }
+
+    const { designation, location, rating, reviewText, token } = req.body;
+    const user = req.user;
+
+    // Validate required fields
+    if (!designation || !location || !rating || !reviewText) {
+      return res.status(400).json({ error: 'Missing required fields: designation, location, rating, reviewText' });
+    }
+
+    // If token is provided, validate it and mark as used
+    if (token) {
+      const invitesData = JSON.parse(readFileSync(invitesFile, 'utf8'));
+      const invite = invitesData.invites.find(i => i.token === token && !i.revoked);
+
+      if (!invite) {
+        return res.status(401).json({ error: 'Invalid or expired invite link' });
+      }
+
+      if (invite.usedAt) {
+        return res.status(401).json({ error: 'This invite has already been used' });
+      }
+
+      // Mark invite as used
+      invite.usedAt = new Date().toISOString();
+      writeFileSync(invitesFile, JSON.stringify(invitesData, null, 2));
+    }
+
+    // Add review as pending
+    const reviewsData = JSON.parse(readFileSync(reviewsFile, 'utf8'));
+    const newReview = {
+      id: Date.now().toString(),
+      name: user.name,
+      email: user.email,
+      designation,
+      location,
+      rating: parseInt(rating),
+      reviewText,
+      status: 'pending',
+      authProvider: user.provider,
+      authId: user.id,
+      picture: user.picture || null,
+      createdAt: new Date().toISOString(),
+      approvedAt: null
+    };
+
+    reviewsData.reviews.push(newReview);
+    writeFileSync(reviewsFile, JSON.stringify(reviewsData, null, 2));
+
+    console.log(`[Reviews] OAuth review submitted by ${user.name} via ${user.provider}`);
+
+    res.json({
+      success: true,
+      message: 'Review submitted for approval',
+      id: newReview.id,
+      provider: user.provider
+    });
+  } catch (error) {
+    console.error('[Reviews] Error submitting OAuth review:', error.message);
+    res.status(500).json({ error: 'Failed to submit review' });
+  }
+};

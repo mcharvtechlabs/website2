@@ -199,6 +199,150 @@
     @keyframes spin { to { transform: rotate(360deg); } }
     
     .field-hint { font-size: 0.8rem; color: var(--muted); margin-top: 4px; }
+    
+    .oauth-section {
+      margin-bottom: 30px;
+      padding-bottom: 30px;
+      border-bottom: 1px solid var(--border);
+    }
+    
+    .oauth-title {
+      font-size: 0.9rem;
+      color: var(--muted);
+      text-align: center;
+      margin-bottom: 15px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+    
+    .oauth-buttons {
+      display: flex;
+      gap: 12px;
+      margin-bottom: 15px;
+    }
+    
+    .oauth-btn {
+      flex: 1;
+      padding: 12px;
+      border: 2px solid var(--border);
+      border-radius: 4px;
+      background: rgba(20, 40, 72, 0.6);
+      color: var(--text);
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.85rem;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.3s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+    
+    .oauth-btn:hover {
+      border-color: var(--gold);
+      background: rgba(20, 40, 72, 0.8);
+    }
+    
+    .oauth-btn.google {
+      border-color: #4285F4;
+    }
+    
+    .oauth-btn.google:hover {
+      background: rgba(66, 133, 244, 0.1);
+    }
+    
+    .oauth-btn.linkedin {
+      border-color: #0A66C2;
+    }
+    
+    .oauth-btn.linkedin:hover {
+      background: rgba(10, 102, 194, 0.1);
+    }
+    
+    .divider {
+      text-align: center;
+      margin: 20px 0;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+    
+    .divider-line {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin: 20px 0;
+    }
+    
+    .divider-line::before,
+    .divider-line::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: var(--border);
+    }
+    
+    .user-info {
+      background: rgba(20, 40, 72, 0.6);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 12px;
+      margin-bottom: 20px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    
+    .user-avatar {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: var(--gold);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      color: var(--navy);
+      flex-shrink: 0;
+    }
+    
+    .user-avatar img {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      object-fit: cover;
+    }
+    
+    .user-details {
+      flex: 1;
+    }
+    
+    .user-name {
+      font-weight: 600;
+      color: var(--white);
+      font-size: 0.95rem;
+    }
+    
+    .user-email {
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    
+    .logout-btn {
+      padding: 6px 12px;
+      background: rgba(255, 107, 107, 0.1);
+      border: 1px solid var(--error);
+      color: #ff8787;
+      border-radius: 3px;
+      font-size: 0.75rem;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    
+    .logout-btn:hover {
+      background: rgba(255, 107, 107, 0.2);
+    }
   </style>
 </head>
 <body>
@@ -211,6 +355,37 @@
     <p class="subtitle">We'd love to hear about your experience working with us</p>
     
     <div id="alert-container"></div>
+    
+    <!-- OAuth Section (shown when no token or on OAuth page) -->
+    <div id="oauth-section" class="oauth-section" style="display: none;">
+      <div class="oauth-title">Login with</div>
+      <div class="oauth-buttons">
+        <a href="/auth/google" class="oauth-btn google">
+          <span>🔵</span> Google
+        </a>
+        <a href="/auth/linkedin" class="oauth-btn linkedin">
+          <span>🔷</span> LinkedIn
+        </a>
+      </div>
+      <div class="divider-line">
+        <span>OR</span>
+      </div>
+      <p style="text-align: center; font-size: 0.85rem; color: var(--muted); margin-bottom: 15px;">
+        If you have an invite link, paste it in your browser to submit a review
+      </p>
+    </div>
+    
+    <!-- User Info (shown after OAuth login) -->
+    <div id="user-info-section" style="display: none;">
+      <div class="user-info">
+        <div class="user-avatar" id="user-avatar">👤</div>
+        <div class="user-details">
+          <div class="user-name" id="user-name"></div>
+          <div class="user-email" id="user-email"></div>
+        </div>
+        <button class="logout-btn" onclick="logout()">Logout</button>
+      </div>
+    </div>
     
     <form id="review-form">
       <div class="form-group">
@@ -262,18 +437,83 @@
   </div>
 
   <script>
+    let currentMode = 'token'; // 'token' or 'oauth'
+    let authUser = null;
     const token = window.location.pathname.split('/')[2];
+    const isOAuthPage = window.location.pathname.includes('/review-oauth');
     
-    // Validate token on page load
-    async function validateToken() {
+    // Initialize page based on URL
+    async function initPage() {
+      if (isOAuthPage || !token) {
+        // OAuth mode
+        currentMode = 'oauth';
+        await initOAuthMode();
+      } else {
+        // Token mode
+        currentMode = 'token';
+        await initTokenMode();
+      }
+    }
+    
+    // Initialize Token Mode
+    async function initTokenMode() {
       try {
         const response = await fetch(`/api/reviews/validate/${token}`);
         if (!response.ok) {
           showAlert('Invalid or expired invite link. Please contact the admin for a new link.', 'error');
           document.getElementById('review-form').style.display = 'none';
+        } else {
+          document.getElementById('oauth-section').style.display = 'none';
         }
       } catch (error) {
         showAlert('Error validating your access. Please try again.', 'error');
+      }
+    }
+    
+    // Initialize OAuth Mode
+    async function initOAuthMode() {
+      document.getElementById('oauth-section').style.display = 'block';
+      document.getElementById('review-form').style.display = 'none';
+      
+      // Check if user is already logged in
+      try {
+        const response = await fetch('/api/auth/user');
+        if (response.ok) {
+          const data = await response.json();
+          if (data.authenticated) {
+            authUser = data.user;
+            showOAuthUserInfo();
+          }
+        }
+      } catch (error) {
+        console.error('Error checking auth status:', error);
+      }
+    }
+    
+    // Show user info after OAuth login
+    function showOAuthUserInfo() {
+      document.getElementById('oauth-section').style.display = 'none';
+      document.getElementById('user-info-section').style.display = 'block';
+      document.getElementById('review-form').style.display = 'block';
+      
+      document.getElementById('user-name').textContent = authUser.name;
+      document.getElementById('user-email').textContent = authUser.email;
+      
+      if (authUser.picture) {
+        document.getElementById('user-avatar').innerHTML = `<img src="${authUser.picture}" alt="${authUser.name}"/>`;
+      } else {
+        document.getElementById('user-avatar').textContent = (authUser.name.charAt(0) || '👤').toUpperCase();
+      }
+      
+      // Pre-fill name
+      document.getElementById('name').value = authUser.name;
+      document.getElementById('name').disabled = true;
+    }
+    
+    // Logout function
+    function logout() {
+      if (confirm('Are you sure you want to logout?')) {
+        window.location.href = '/auth/logout?redirect=/review-oauth';
       }
     }
     
@@ -293,11 +533,60 @@
       
       const submitBtn = document.getElementById('submit-btn');
       const formData = {
-        token,
-        name: document.getElementById('name').value,
         designation: document.getElementById('designation').value,
         location: document.getElementById('location').value,
         rating: document.getElementById('rating5').checked ? 5 :
+                 document.getElementById('rating4').checked ? 4 :
+                 document.getElementById('rating3').checked ? 3 :
+                 document.getElementById('rating2').checked ? 2 : 1,
+        reviewText: document.getElementById('reviewText').value
+      };
+      
+      // Add token if in token mode
+      if (currentMode === 'token') {
+        formData.token = token;
+        formData.name = document.getElementById('name').value;
+      }
+      
+      if (formData.reviewText.length < 20) {
+        showAlert('Review must be at least 20 characters long', 'error');
+        return;
+      }
+      
+      submitBtn.disabled = true;
+      submitBtn.innerHTML = '<span class="loading"></span> Submitting...';
+      
+      try {
+        const endpoint = currentMode === 'oauth' ? '/api/reviews/submit-oauth' : '/api/reviews/submit';
+        const response = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(formData)
+        });
+        
+        if (response.ok) {
+          showAlert('✓ Thank you! Your review has been submitted and will be reviewed by our team shortly.', 'success');
+          document.getElementById('review-form').reset();
+          setTimeout(() => {
+            window.location.href = '/reviews';
+          }, 3000);
+        } else {
+          const error = await response.json();
+          showAlert(error.error || 'Failed to submit review', 'error');
+        }
+      } catch (error) {
+        showAlert('Network error. Please try again.', 'error');
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Submit Review';
+      }
+    });
+    
+    // Initialize on page load
+    initPage();
+  </script>
+</body>
+</html>
                  document.getElementById('rating4').checked ? 4 :
                  document.getElementById('rating3').checked ? 3 :
                  document.getElementById('rating2').checked ? 2 : 1,

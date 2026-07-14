@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Login Failed — Mc'Harv Techlabs</title>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700;800;900&family=Barlow:wght@300;400;500;600&display=swap" rel="stylesheet"/>
+  <style>
+    :root {
+      --navy: #060D1A;
+      --navy2: #0C1E35;
+      --navy3: #142848;
+      --gold: #D4A032;
+      --gold2: #F0BE56;
+      --white: #F4F1EA;
+      --text: #C8D8E8;
+      --muted: #7A95B0;
+      --error: #ff6b6b;
+      --success: #51cf66;
+      --border: rgba(212,160,50,0.2);
+    }
+    
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    
+    body {
+      font-family: 'Barlow', sans-serif;
+      background: var(--navy);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 20px;
+    }
+    
+    .container {
+      max-width: 600px;
+      width: 100%;
+      background: rgba(12, 30, 53, 0.95);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 40px;
+      backdrop-filter: blur(10px);
+      text-align: center;
+    }
+    
+    .logo { margin-bottom: 30px; }
+    .logo-text {
+      font-family: 'Barlow Condensed', sans-serif;
+      font-size: 1.8rem;
+      font-weight: 800;
+      letter-spacing: 2px;
+      color: var(--white);
+    }
+    .logo-text em { color: var(--gold); font-style: normal; }
+    
+    h1 {
+      font-family: 'Barlow Condensed', sans-serif;
+      font-size: 2rem;
+      font-weight: 700;
+      color: var(--error);
+      margin-bottom: 20px;
+      letter-spacing: 1px;
+    }
+    
+    p { color: var(--muted); font-size: 0.95rem; margin-bottom: 15px; line-height: 1.6; }
+    
+    .icon {
+      font-size: 3rem;
+      margin-bottom: 20px;
+    }
+    
+    .button {
+      display: inline-block;
+      background: linear-gradient(135deg, #D4A032, #F0BE56);
+      color: #060D1A;
+      padding: 12px 24px;
+      border-radius: 4px;
+      text-decoration: none;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      margin-top: 20px;
+      transition: all 0.2s;
+      border: none;
+      cursor: pointer;
+      font-size: 0.95rem;
+    }
+    
+    .button:hover {
+      opacity: 0.9;
+      transform: translateY(-2px);
+      box-shadow: 0 4px 12px rgba(212, 160, 50, 0.3);
+    }
+    
+    .error-box {
+      background: rgba(255, 107, 107, 0.1);
+      border: 1px solid rgba(255, 107, 107, 0.2);
+      border-radius: 4px;
+      padding: 15px;
+      margin: 20px 0;
+      color: #ff9999;
+      font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="logo">
+      <p class="logo-text">Mc'<em>Harv</em></p>
+    </div>
+    
+    <div class="icon">❌</div>
+    
+    <h1>Login Failed</h1>
+    
+    <p>Unfortunately, your login attempt was unsuccessful. This could be due to:</p>
+    
+    <div class="error-box">
+      <ul style="margin: 0; padding-left: 20px; text-align: left;">
+        <li>Cancelled login process</li>
+        <li>Invalid credentials</li>
+        <li>Account permissions issue</li>
+        <li>Temporary authentication error</li>
+      </ul>
+    </div>
+    
+    <p>Please try again or contact support if the problem persists.</p>
+    
+    <button class="button" onclick="window.history.back()">← Go Back</button>
+  </div>
+</body>
+</html>

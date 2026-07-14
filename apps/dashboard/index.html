@@ -1119,6 +1119,7 @@ async function sendAIMessage(overrideText) {
   </a>
   <ul class="navlinks" id="navlinks">
     <li><a href="#services">Services</a></li>
+    <li><a href="#applications">Applications</a></li>
     <li><a href="#about">About</a></li>
     <li><a href="#global">Global</a></li>
     <li><a href="#team">Team</a></li>
@@ -1328,9 +1329,51 @@ async function sendAIMessage(overrideText) {
   </div>
 </section>
 
+<!-- ═══ APPLICATIONS ═══ -->
+<section id="applications" style="background:var(--navy2);">
+  <div class="si">
+    <div class="fi">
+      <div class="slbl">Productivity Tools</div>
+      <h2 class="stitle">Our <span class="gd">Applications</span></h2>
+      <p class="ssub">Powerful, ready-to-use tools designed to streamline your business processes and boost productivity.</p>
+    </div>
+    <div class="sgrid" style="grid-template-columns:repeat(2,1fr);">
 
+      <div class="sc fi" onclick="window.location.href='/apps/invoice-generator/'">
+        <span class="sc-click-hint">LAUNCH APP</span>
+        <div class="scn">01</div><div class="sci">📄</div>
+        <div class="scname">Invoice Generator</div>
+        <div class="scdesc">Create professional invoices in seconds. Customizable templates, automatic calculations, and instant PDF exports.</div>
+        <div class="sclink">Launch Application →</div>
+      </div>
 
-<!-- ═══ APPLICATIONS SECTION REMOVED - MOVED TO ADMIN PORTAL ═══ -->
+      <div class="sc fi d1" onclick="window.location.href='/apps/report-generator/'">
+        <span class="sc-click-hint">LAUNCH APP</span>
+        <div class="scn">02</div><div class="sci">📊</div>
+        <div class="scname">Report Generator</div>
+        <div class="scdesc">Convert Excel data into stunning visual reports. Charts, analytics, and PowerPoint exports — all automated.</div>
+        <div class="sclink">Launch Application →</div>
+      </div>
+
+      <div class="sc fi d2" onclick="window.location.href='/apps/resume-builder/'">
+        <span class="sc-click-hint">LAUNCH APP</span>
+        <div class="scn">03</div><div class="sci">📋</div>
+        <div class="scname">Resume Builder</div>
+        <div class="scdesc">Build a professional resume step-by-step. Multiple templates, instant preview, and one-click downloads.</div>
+        <div class="sclink">Launch Application →</div>
+      </div>
+
+      <div class="sc fi d3" onclick="window.location.href='/apps/tds-manager/'">
+        <span class="sc-click-hint">LAUNCH APP</span>
+        <div class="scn">04</div><div class="sci">💼</div>
+        <div class="scname">TDS Manager</div>
+        <div class="scdesc">Manage Tax Deducted at Source with ease. Track deductions, generate reports, and stay compliant.</div>
+        <div class="sclink">Launch Application →</div>
+      </div>
+
+    </div>
+  </div>
+</section>
 
 <div class="bdiv">About Us</div>
 
@@ -2310,8 +2353,6 @@ function saveDirectorPhoto(key){
   // Update live site
   const live=document.getElementById('dir-'+key);
   if(live){live.innerHTML=`<img src="${dirPhotoData[key]}" class="tcav-img" style="object-position:${dirPhotoAlign[key]};"/>`;live.style.background='none';live.style.padding='0';}
-  // Rebuild carousel to reflect changes
-  buildDirectorsCarousel();
   alert('✓ Director photo saved and updated on the site!');
 }
 
@@ -2319,7 +2360,7 @@ function saveDirectorPhoto(key){
 /* ══════════════════════════════════════════
    INITIALISE ON LOAD
 ══════════════════════════════════════════ */
-document.addEventListener('DOMContentLoaded',async()=>{
+document.addEventListener('DOMContentLoaded',()=>{
   // Initialize directors first (before carousel build)
   const initDirs=()=>{
     if(!localStorage.getItem('mh_directors')){
@@ -2330,29 +2371,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
       localStorage.setItem('mh_directors',JSON.stringify(directors));
     }
   };
-  
-  // Load director photos and alignments
-  const loadDirectorPhotos=async()=>{
-    try{
-      const res=await fetch('/data/directors.json');
-      const data=await res.json();
-      const photos={};
-      const aligns={};
-      data.directors.forEach(d=>{
-        if(d.photo){photos[d.id]=d.photo;}
-        if(d.photoAlign){aligns[d.id]=d.photoAlign;}
-      });
-      if(Object.keys(photos).length>0){
-        setState('mh_dir_photos',photos);
-        setState('mh_dir_aligns',aligns);
-      }
-    }catch(e){
-      console.log('Directors photos not loaded (OK if using localStorage)');
-    }
-  };
-  
   initDirs();
-  await loadDirectorPhotos();
   buildDirectorsCarousel();
   buildTestimonialsCarousel();
   renderPublicOpportunities();

@@ -10,8 +10,6 @@ import dotenv from 'dotenv';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import rateLimit from 'express-rate-limit';
-import { httpProxy } from './proxyUtils.js';
-import * as reviewManager from './reviewManager.js';
 
 // Load environment variables
 dotenv.config();
@@ -71,8 +69,8 @@ app.use(cors({
 }));
 
 // Body parser with size limits
-app.use(express.json({ limit: '50mb' }));
-app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+app.use(express.json({ limit: '1mb' }));
+app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
 // Static files
 app.use(express.static(join(rootDir, 'public')));
@@ -112,20 +110,8 @@ app.get('/admin', (req, res) => {
 // Serve Invoice Generator (frontend only)
 app.use('/apps/invoice-generator', express.static(join(rootDir, 'apps/invoice-generator/frontend')));
 
-// Proxy Invoice Generator API requests
-const invoiceBackendUrl = process.env.INVOICE_BACKEND_URL || 'http://localhost:3001';
-app.post('/api/send-invoice', (req, res) => {
-  console.log('[Route] POST /api/send-invoice', { bodyKeys: Object.keys(req.body || {}) });
-  httpProxy(req, res, `${invoiceBackendUrl}/api/send-invoice`);
-});
-app.post('/api/test-email', (req, res) => {
-  console.log('[Route] POST /api/test-email');
-  httpProxy(req, res, `${invoiceBackendUrl}/api/test-email`);
-});
-app.get('/api/email-status', (req, res) => {
-  console.log('[Route] GET /api/email-status');
-  httpProxy(req, res, `${invoiceBackendUrl}/api/email-status`);
-});
+// Serve Report Generator (frontend only)
+app.use('/apps/report-generator', express.static(join(rootDir, 'apps/report-generator/frontend')));
 
 // Serve Resume Builder (frontend only)
 app.use('/apps/resume-builder', express.static(join(rootDir, 'apps/resume-builder/frontend')));
@@ -237,41 +223,6 @@ app.post('/api/chat', apiLimiter, (req, res) => {
   }
 });
 
-// ========== REVIEW MANAGEMENT ROUTES ==========
-
-// Directors data endpoint
-app.get('/data/directors.json', (req, res) => {
-  res.sendFile(join(rootDir, 'data/directors.json'));
-});
-
-// Public reviews (visible on /reviews page)
-app.get('/api/reviews', reviewManager.getPublicReviews);
-
-// Submit review via invite link
-app.post('/api/reviews/submit', reviewManager.submitReview);
-
-// Validate invite token
-app.get('/api/reviews/validate/:token', reviewManager.validateInvite);
-
-// Admin routes
-app.get('/api/admin/reviews', reviewManager.getAdminReviews);
-app.post('/api/admin/reviews/create-invite', reviewManager.createInvite);
-app.post('/api/admin/reviews/approve', reviewManager.approveReview);
-app.post('/api/admin/reviews/reject', reviewManager.rejectReview);
-app.post('/api/admin/reviews/update', reviewManager.updateReview);
-app.post('/api/admin/reviews/delete', reviewManager.deleteReview);
-app.post('/api/admin/reviews/revoke-invite', reviewManager.revokeInvite);
-
-// Serve review submission page
-app.get('/review/:token', (req, res) => {
-  res.sendFile(join(rootDir, 'apps/dashboard/review-form.html'));
-});
-
-// Serve reviews page
-app.get('/reviews', (req, res) => {
-  res.sendFile(join(rootDir, 'apps/dashboard/reviews.html'));
-});
-
 // ========== ERROR HANDLING ==========
 
 // 404 Handler
@@ -309,6 +260,7 @@ app.listen(PORT, () => {
   • Dashboard: http://localhost:${PORT}/
   • Admin Panel: http://localhost:${PORT}/admin
   • Invoice Generator: http://localhost:${PORT}/apps/invoice-generator
+  • Report Generator: http://localhost:${PORT}/apps/report-generator
   • Resume Builder: http://localhost:${PORT}/apps/resume-builder
   • TDS Manager: http://localhost:${PORT}/apps/tds-manager
 
