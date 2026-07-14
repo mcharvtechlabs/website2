@@ -8,6 +8,7 @@ import cors from 'cors';
 import morgan from 'morgan';
 import dotenv from 'dotenv';
 import PDFDocument from 'pdfkit';
+import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import rateLimit from 'express-rate-limit';
@@ -146,39 +147,75 @@ app.post('/api/generate-letter', (req, res) => {
       date
     } = req.body;
 
-    // Create PDF with professional styling
+    // Validate required fields
+    if (!companyName || !recipientName || !body) {
+      return res.status(400).json({ error: 'Missing required fields' });
+    }
+
+    // Create PDF to buffer
     const doc = new PDFDocument({
       margin: 40,
       bufferPages: true
     });
 
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', 'attachment; filename="letter.pdf"');
+    const chunks = [];
+    
+    // Collect all chunks
+    doc.on('data', (chunk) => {
+      chunks.push(chunk);
+    });
 
-    doc.pipe(res);
+    // When document finishes, send it
+    doc.on('end', () => {
+      const pdfBuffer = Buffer.concat(chunks);
+      const filename = `Letter_${new Date().toISOString().split('T')[0]}.pdf`;
+      
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('Content-Length', pdfBuffer.length);
+      res.end(pdfBuffer);
+    });
 
-    // Professional Letterhead with Logo
+    // Handle errors
+    doc.on('error', (err) => {
+      console.error('PDF generation error:', err);
+      if (!res.headersSent) {
+        res.status(500).json({ error: 'PDF generation failed' });
+      }
+    });
+
+    // Professional Letterhead Banner with Navy Blue Background and Gold Accents
     const logoPath = join(rootDir, 'apps/letter-generator/frontend/company-logo.jpg');
     
+    // Banner background - Navy Blue
+    doc.rect(0, 0, 595, 180).fill('#1a3a52');
+    
+    // Add logo if it exists
     try {
-      // Add logo if it exists
-      if (require('fs').existsSync(logoPath)) {
-        doc.image(logoPath, 40, 30, { width: 100 });
+      if (fs.existsSync(logoPath)) {
+        doc.image(logoPath, 20, 25, { width: 90, height: 90 });
       }
     } catch (err) {
-      console.error('Logo not found:', err);
+      console.error('Logo loading error:', err);
     }
 
-    // Company Header on the right
-    doc.fontSize(16).font('Helvetica-Bold').fillColor('#1a3a52').text(companyName, 150, 40, { align: 'left' });
-    doc.fontSize(9).font('Helvetica').fillColor('#666666');
-    doc.text(companyAddress, 150, 70);
-    doc.text(`📧 ${companyEmail}`, 150, 88);
-    doc.text(`📱 ${companyPhone}`, 150, 103);
+    // Company Name - White, Bold, Large
+    doc.fontSize(20).font('Helvetica-Bold').fillColor('white').text(companyName, 130, 35, { align: 'left', width: 400 });
     
-    // Gold divider line
-    doc.strokeColor('#d4af37').lineWidth(2).moveTo(40, 140).lineTo(555, 140).stroke();
-    doc.moveDown(2);
+    // Website URL - Gold
+    doc.fontSize(10).font('Helvetica').fillColor('#d4af37').text('https://mcharvtechlabs.com/', 130, 65, { align: 'left' });
+    
+    // Right side: Address and Contact
+    doc.fontSize(9).font('Helvetica').fillColor('white');
+    doc.text(companyAddress, 280, 35, { align: 'right', width: 285 });
+    doc.fontSize(10).fillColor('#d4af37').text(`📞 ${companyPhone}`, 280, 68, { align: 'right', width: 285 });
+    doc.text(`📧 ${companyEmail}`, 280, 82, { align: 'right', width: 285 });
+    
+    // Gold divider line below banner
+    doc.strokeColor('#d4af37').lineWidth(2.5).moveTo(20, 180).lineTo(575, 180).stroke();
+    
+    // Move down after banner
+    doc.y = 200;
 
     // Date
     doc.fontSize(10).font('Helvetica').fillColor('#333333');
@@ -214,7 +251,7 @@ app.post('/api/generate-letter', (req, res) => {
     doc.fontSize(10).font('Helvetica').text(closingStatement);
     doc.moveDown(1.5);
 
-    // Signature area (space for handwritten signature)
+    // Signature area
     doc.moveTo(40, doc.y).lineTo(200, doc.y).stroke();
     doc.moveDown(0.3);
     doc.font('Helvetica').text(senderName);
@@ -225,10 +262,14 @@ app.post('/api/generate-letter', (req, res) => {
     doc.fontSize(9).font('Helvetica').fillColor('#666666');
     doc.text(`Place: ${place}`, { align: 'left'});
 
+    // Finish the document
     doc.end();
 
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    console.error('PDF endpoint error:', error);
+    if (!res.headersSent) {
+      res.status(500).json({ error: error.message || 'PDF generation failed' });
+    }
   }
 });
 
@@ -253,47 +294,67 @@ app.post('/api/preview-letter', (req, res) => {
     } = req.body;
 
     const letterContent = `
-      <div class="letter-container">
-        <!-- Professional Letterhead Banner -->
-        <div class="letterhead-banner">
-          <div class="letterhead-left">
-            <img src="/apps/letter-generator/frontend/company-logo.jpg" alt="Company Logo" class="logo">
+      <div style="font-family: 'Calibri', 'Arial', sans-serif; margin: 0; padding: 0; background: white;">
+        <!-- Professional Letter Header Banner - Navy Blue with Logo -->
+        <div style="background-color: #1a3a52; color: white; padding: 20px 30px; display: flex; align-items: center; gap: 25px; margin: 0; border-bottom: 3px solid #d4af37;">
+          <!-- Logo Section -->
+          <div style="flex: 0 0 auto; padding: 8px; background: white; border-radius: 4px; display: flex; align-items: center; justify-content: center;">
+            <img src="/apps/letter-generator/company-logo.jpg" alt="Company Logo" style="width: 80px; height: 80px; display: block; object-fit: contain;">
           </div>
-          <div class="letterhead-center">
-            <h1>${companyName}</h1>
-            <p class="website">https://mcharvtechlabs.com/</p>
+          
+          <!-- Company Info -->
+          <div style="flex: 1;">
+            <h2 style="font-size: 20px; font-weight: bold; margin: 0 0 4px 0; letter-spacing: 1px; line-height: 1.2; text-transform: uppercase; color: white;">${companyName}</h2>
+            <p style="font-size: 11px; margin: 0; color: #d4af37; font-weight: 500;">https://mcharvtechlabs.com/</p>
           </div>
-          <div class="letterhead-right">
-            <p class="address">${companyAddress}</p>
-            <p class="contact">📞 ${companyPhone}</p>
-            <p class="email">📧 ${companyEmail}</p>
+          
+          <!-- Contact Details -->
+          <div style="flex: 0 0 auto; text-align: right; font-size: 10px; line-height: 1.9; color: white;">
+            <p style="margin: 0; font-size: 9px; line-height: 1.5;">${companyAddress}</p>
+            <p style="margin: 5px 0 0 0; color: #d4af37; font-weight: 600; font-size: 10px;">📞 ${companyPhone}</p>
+            <p style="margin: 2px 0 0 0; color: #d4af37; font-weight: 600; font-size: 10px;">📧 ${companyEmail}</p>
           </div>
         </div>
-        <div class="letterhead-divider"></div>
         
-        <div class="letter-body">
-          <div class="date">${date}</div>
+        <!-- White Body Section -->
+        <div style="background: white; padding: 40px; margin: 0;">
+          <!-- Subject/Title -->
+          <h1 style="font-size: 16px; font-weight: bold; margin: 0 0 20px 0; line-height: 1.4; text-transform: uppercase; color: #1a1a1a;">${subject}</h1>
           
-          <div class="recipient">
+          <!-- Date -->
+          <div style="font-size: 11px; margin-bottom: 20px; text-align: right; color: #666;">Date: ${date}</div>
+          
+          <!-- To Section -->
+          <div style="margin-bottom: 20px; font-size: 11px; line-height: 1.6; color: #333;">
             <strong>To:</strong><br>
             ${recipientName}<br>
             ${recipientAddress}
           </div>
           
-          <div class="subject"><strong>Subject: ${subject}</strong></div>
+          <!-- Subject Line -->
+          <div style="margin-bottom: 20px; font-size: 11px; color: #333;">
+            <strong>Subject:</strong> ${subject}
+          </div>
           
-          <div class="salutation">${salutation},</div>
+          <!-- Salutation -->
+          <div style="margin-bottom: 20px; font-size: 11px; color: #333;">${salutation},</div>
           
-          <div class="body">${body.replace(/\n/g, '<br>')}</div>
+          <!-- Body -->
+          <div style="margin-bottom: 20px; font-size: 11px; line-height: 1.8; color: #333;">
+            ${body.replace(/\n/g, '<br>')}
+          </div>
           
-          <div class="closing">${closingStatement}</div>
+          <!-- Closing -->
+          <div style="margin-bottom: 20px; font-size: 11px; color: #333;">${closingStatement}</div>
           
-          <div class="signature">
+          <!-- Signature -->
+          <div style="margin-bottom: 20px; font-size: 11px; color: #333;">
             ${senderName}<br>
             <em>${senderTitle}</em>
           </div>
           
-          <div class="place"><strong>Place:</strong> ${place}</div>
+          <!-- Place -->
+          <div style="font-size: 11px; color: #666;"><strong>Place:</strong> ${place}</div>
         </div>
       </div>
     `;
