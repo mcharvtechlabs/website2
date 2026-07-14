@@ -200,16 +200,16 @@ app.post('/api/generate-letter', (req, res) => {
     }
 
     // Company Name - White, Bold, Large
-    doc.fontSize(20).font('Helvetica-Bold').fillColor('white').text(companyName, 130, 35, { align: 'left', width: 400 });
+    doc.fontSize(26).font('Helvetica-Bold').fillColor('white').text(companyName, 130, 30, { align: 'left', width: 400 });
     
     // Website URL - Gold
-    doc.fontSize(10).font('Helvetica').fillColor('#d4af37').text('https://mcharvtechlabs.com/', 130, 65, { align: 'left' });
+    doc.fontSize(12).font('Helvetica').fillColor('#d4af37').text('https://mcharvtechlabs.com/', 130, 65, { align: 'left' });
     
     // Right side: Address and Contact
-    doc.fontSize(9).font('Helvetica').fillColor('white');
-    doc.text(companyAddress, 280, 35, { align: 'right', width: 285 });
-    doc.fontSize(10).fillColor('#d4af37').text(`📞 ${companyPhone}`, 280, 68, { align: 'right', width: 285 });
-    doc.text(`📧 ${companyEmail}`, 280, 82, { align: 'right', width: 285 });
+    doc.fontSize(11).font('Helvetica').fillColor('white');
+    doc.text(companyAddress, 280, 25, { align: 'right', width: 285 });
+    doc.fontSize(12).fillColor('#d4af37').text(`📞 ${companyPhone}`, 280, 65, { align: 'right', width: 285 });
+    doc.text(`📧 ${companyEmail}`, 280, 80, { align: 'right', width: 285 });
     
     // Gold divider line below banner
     doc.strokeColor('#d4af37').lineWidth(2.5).moveTo(20, 180).lineTo(575, 180).stroke();
@@ -239,10 +239,10 @@ app.post('/api/generate-letter', (req, res) => {
     doc.moveDown(0.6);
 
     // Body
-    doc.fontSize(10.5).font('Helvetica').fillColor('#333333');
+    doc.fontSize(12).font('Helvetica').fillColor('#333333');
     doc.text(body, {
       align: 'left',
-      lineGap: 4,
+      lineGap: 5,
       width: 475
     });
     doc.moveDown(0.8);
@@ -304,15 +304,15 @@ app.post('/api/preview-letter', (req, res) => {
           
           <!-- Company Info -->
           <div style="flex: 1;">
-            <h2 style="font-size: 20px; font-weight: bold; margin: 0 0 4px 0; letter-spacing: 1px; line-height: 1.2; text-transform: uppercase; color: white;">${companyName}</h2>
-            <p style="font-size: 11px; margin: 0; color: #d4af37; font-weight: 500;">https://mcharvtechlabs.com/</p>
+            <h2 style="font-size: 28px; font-weight: bold; margin: 0 0 8px 0; letter-spacing: 2px; line-height: 1.2; text-transform: uppercase; color: white;">${companyName}</h2>
+            <p style="font-size: 13px; margin: 0; color: #d4af37; font-weight: 600;">https://mcharvtechlabs.com/</p>
           </div>
           
           <!-- Contact Details -->
-          <div style="flex: 0 0 auto; text-align: right; font-size: 10px; line-height: 1.9; color: white;">
-            <p style="margin: 0; font-size: 9px; line-height: 1.5;">${companyAddress}</p>
-            <p style="margin: 5px 0 0 0; color: #d4af37; font-weight: 600; font-size: 10px;">📞 ${companyPhone}</p>
-            <p style="margin: 2px 0 0 0; color: #d4af37; font-weight: 600; font-size: 10px;">📧 ${companyEmail}</p>
+          <div style="flex: 0 0 auto; text-align: right; font-size: 12px; line-height: 2.2; color: white;">
+            <p style="margin: 0; font-size: 12px; line-height: 1.8; font-weight: 600;">${companyAddress}</p>
+            <p style="margin: 8px 0 0 0; color: #d4af37; font-weight: 700; font-size: 13px;">📞 ${companyPhone}</p>
+            <p style="margin: 4px 0 0 0; color: #d4af37; font-weight: 700; font-size: 13px;">📧 ${companyEmail}</p>
           </div>
         </div>
         
@@ -340,7 +340,7 @@ app.post('/api/preview-letter', (req, res) => {
           <div style="margin-bottom: 20px; font-size: 11px; color: #333;">${salutation},</div>
           
           <!-- Body -->
-          <div style="margin-bottom: 20px; font-size: 11px; line-height: 1.8; color: #333;">
+          <div style="margin-bottom: 20px; font-size: 13px; line-height: 2; color: #333;">
             ${body.replace(/\n/g, '<br>')}
           </div>
           
