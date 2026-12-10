@@ -259,6 +259,15 @@ main::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px;}
   display:flex;flex-direction:column;
 }
 
+.app-modal-frame{
+  width:100%;
+  height:100%;
+  min-height:0;
+  border:0;
+  background:var(--navy);
+  flex:1;
+}
+
 .app-modal-content > div{
   width:100%;height:100%;overflow:auto;
 }
@@ -405,6 +414,10 @@ main::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px;}
       <a class="sidebar-link" onclick="showSection('letter')">
         <span class="sidebar-icon">📝</span>
         <span>Letter Generator</span>
+      </a>
+      <a class="sidebar-link" onclick="showSection('servicebill')">
+        <span class="sidebar-icon">💼</span>
+        <span>Service Bill Generator</span>
       </a>
     </div>
 
@@ -555,6 +568,26 @@ main::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px;}
             </div>
           </div>
         </div>
+
+        <!-- Service Bill Generator -->
+        <div class="app-card">
+          <div class="app-header">
+            <div class="app-header-left">
+              <div class="app-icon">💼</div>
+              <div class="app-header-text">
+                <h3>Service Bill Generator</h3>
+                <p>Professional billing</p>
+              </div>
+            </div>
+            <div class="app-status">Active</div>
+          </div>
+          <div class="app-body">
+            <p class="app-desc">Create professional service bills with employee details, customize services, calculate taxes, and download or email bills as PDF. Perfect for consultancy and professional services.</p>
+            <div class="app-action" onclick="showSection('servicebill')">
+              <div class="app-action-text">Launch Application →</div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -603,6 +636,30 @@ main::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px;}
           <button class="close-iframe" onclick="closeApp()">Close</button>
         </div>
         <iframe class="app-iframe" src="/apps/tds-manager/"></iframe>
+      </div>
+    </section>
+
+    <!-- Letter Generator Section -->
+    <section id="letter-section" class="section">
+      <div class="page-title">Letter Generator</div>
+      <div class="iframe-container">
+        <div class="iframe-header">
+          <div class="iframe-title">Letter Generator Application</div>
+          <button class="close-iframe" onclick="closeApp()">Close</button>
+        </div>
+        <iframe class="app-iframe" src="/apps/letter-generator/"></iframe>
+      </div>
+    </section>
+
+    <!-- Service Bill Generator Section -->
+    <section id="servicebill-section" class="section">
+      <div class="page-title">Service Bill Generator</div>
+      <div class="iframe-container">
+        <div class="iframe-header">
+          <div class="iframe-title">Service Bill Generator Application</div>
+          <button class="close-iframe" onclick="closeApp()">Close</button>
+        </div>
+        <iframe class="app-iframe" src="/apps/service-bill-generator/"></iframe>
       </div>
     </section>
 
@@ -931,59 +988,22 @@ function openAppModal(appName) {
   document.getElementById('appModal').classList.add('open');
   document.getElementById('appLoading').style.display = 'flex';
   document.getElementById('appContent').innerHTML = '';
-  
-  // Fetch the app HTML
-  fetch(config.url)
-    .then(response => response.text())
-    .then(html => {
-      // Create a container for the app content
-      const container = document.createElement('div');
-      container.style.width = '100%';
-      container.style.height = '100%';
-      container.style.position = 'relative';
-      
-      // Parse and display the HTML
-      container.innerHTML = html;
-      
-      // Replace all relative URLs in scripts and links
-      const baseUrl = config.url.replace(/\/$/, '');
-      
-      // Update script sources
-      container.querySelectorAll('script[src]').forEach(script => {
-        if (!script.src.startsWith('http') && !script.src.startsWith('/')) {
-          script.src = baseUrl + '/' + script.src;
-        }
-      });
-      
-      // Update link hrefs
-      container.querySelectorAll('link[href]').forEach(link => {
-        if (!link.href.startsWith('http') && !link.href.startsWith('/')) {
-          link.href = baseUrl + '/' + link.href;
-        }
-      });
-      
-      // Update img srcs  
-      container.querySelectorAll('img[src]').forEach(img => {
-        if (!img.src.startsWith('http') && !img.src.startsWith('/')) {
-          img.src = baseUrl + '/' + img.src;
-        }
-      });
-      
-      document.getElementById('appContent').appendChild(container);
-      document.getElementById('appLoading').style.display = 'none';
-      
-      // Execute inline scripts
-      container.querySelectorAll('script:not([src])').forEach(script => {
-        const newScript = document.createElement('script');
-        newScript.textContent = script.textContent;
-        document.body.appendChild(newScript);
-      });
-    })
-    .catch(error => {
-      console.error('Error loading app:', error);
-      document.getElementById('appLoading').innerHTML = '<div style="color:#ff6b6b;text-align:center;"><div>⚠️ Failed to load app</div><div style="font-size:.9rem;margin-top:.5rem;">Error: ' + error.message + '</div></div>';
-    });
+
+  const frame = document.createElement('iframe');
+  frame.className = 'app-modal-frame';
+  frame.title = config.title;
+  frame.src = config.url;
+  frame.addEventListener('load', () => {
+    document.getElementById('appLoading').style.display = 'none';
+  });
+  document.getElementById('appContent').appendChild(frame);
 }
+
+window.addEventListener('message', event => {
+  if (event.origin === window.location.origin && event.data?.action === 'closeApp') {
+    closeAppModal();
+  }
+});
 
 function closeAppModal() {
   document.getElementById('appModal').classList.remove('open');

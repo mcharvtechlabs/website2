@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Service Bill Generator</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="container">
+        <!-- Navigation Tabs -->
+        <div class="tabs-nav">
+            <button class="nav-tab active" data-tab="preview" onclick="switchTab('preview')">
+                📄 Preview
+            </button>
+            <button class="nav-tab" data-tab="company" onclick="switchTab('company')">
+                🏢 Company Details
+            </button>
+            <button class="nav-tab" data-tab="bill" onclick="switchTab('bill')">
+                📋 Bill Details
+            </button>
+            <button class="nav-tab" data-tab="items" onclick="switchTab('items')">
+                📦 Services
+            </button>
+            <button class="nav-tab" data-tab="send" onclick="switchTab('send')">
+                ✉️ Send Bill
+            </button>
+        </div>
+
+        <!-- Preview Tab -->
+        <div id="tab-preview" class="content-tab active">
+            <div class="preview-controls">
+                <button class="btn btn-primary" onclick="downloadPDF()">📥 Download PDF</button>
+            </div>
+            <div id="billPreview" class="bill-preview">
+                <!-- Service Bill content will be rendered here -->
+            </div>
+        </div>
+
+        <!-- Company Details Tab -->
+        <div id="tab-company" class="content-tab">
+            <h2>Company Details</h2>
+            <form class="form-group">
+                <div class="form-row">
+                    <div class="form-col">
+                        <label for="companyName">Company Name *</label>
+                        <input type="text" id="companyName" placeholder="Your Company Name">
+                    </div>
+                    <div class="form-col">
+                        <label for="companyEmail">Company Email *</label>
+                        <input type="email" id="companyEmail" placeholder="company@example.com">
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-col">
+                        <label for="companyPhone">Company Phone</label>
+                        <input type="tel" id="companyPhone" placeholder="+1 (555) 000-0000">
+                    </div>
+                    <div class="form-col">
+                        <label for="companyAddress">Company Address</label>
+                        <textarea id="companyAddress" placeholder="Full address"></textarea>
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-col">
+                        <label for="companyGST">GST/Tax ID</label>
+                        <input type="text" id="companyGST" placeholder="Tax ID">
+                    </div>
+                    <div class="form-col">
+                        <label for="website">Website</label>
+                        <input type="url" id="website" placeholder="https://yourwebsite.com">
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-col">
+                        <label for="accountName">Bank Account Name</label>
+                        <input type="text" id="accountName" placeholder="Account Holder Name">
+                    </div>
+                    <div class="form-col">
+                        <label for="accountNumber">Account Number</label>
+                        <input type="text" id="accountNumber" placeholder="XXXX XXXX XXXX">
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-col">
+                        <label for="bankName">Bank Name</label>
+                        <input type="text" id="bankName" placeholder="Bank Name">
+                    </div>
+                    <div class="form-col">
+                        <label for="ifscCode">IFSC Code</label>
+                        <input type="text" id="ifscCode" placeholder="IFSC Code">
+                    </div>
+                </div>
+
+                <button type="button" class="btn btn-secondary" onclick="updateCompanyInfo()">Save Company Details</button>
+            </form>
+        </div>
+
+        <!-- Bill Details Tab -->
+        <div id="tab-bill" class="content-tab">
+            <h2>Bill Details</h2>
+            <form class="form-group">
+                <div class="form-row">
+                    <div class="form-col">
+                        <label for="billNumber">Bill Number *</label>
+                        <input type="text" id="billNumber" placeholder="BILL-2024-001">
+                    </div>
+                    <div class="form-col">
+                        <label for="billDate">Bill Date *</label>
+                        <input type="date" id="billDate">
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-col">
+                        <label for="servicePeriod">Service Period *</label>
+                        <input type="text" id="servicePeriod" placeholder="Jan 2024 - Jan 2024">
+                    </div>
+                    <div class="form-col">
+                        <label for="dueDate">Due Date</label>
+                        <input type="date" id="dueDate">
+                    </div>
+                </div>
+
+                <h3>Bill To (Employee/Client Details)</h3>
+                
+                <div class="form-row">
+                    <div class="form-col">
+                        <label for="billToName">Name *</label>
+                        <input type="text" id="billToName" placeholder="Employee/Client Name">
+                    </div>
+                    <div class="form-col">
+                        <label for="billToEmail">Email</label>
+                        <input type="email" id="billToEmail" placeholder="employee@example.com">
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-col">
+                        <label for="billToAddress">Address</label>
+                        <textarea id="billToAddress" placeholder="Full address"></textarea>
+                    </div>
+                    <div class="form-col">
+                        <label for="billToPhone">Phone</label>
+                        <input type="tel" id="billToPhone" placeholder="Phone number">
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-col">
+                        <label for="billToCompanyName">Company Name</label>
+                        <input type="text" id="billToCompanyName" placeholder="Company Name">
+                    </div>
+                    <div class="form-col">
+                        <label for="billToCompanyNum">Company Number/GST</label>
+                        <input type="text" id="billToCompanyNum" placeholder="Company Registration Number">
+                    </div>
+                </div>
+
+                <button type="button" class="btn btn-secondary" onclick="updateBillInfo()">Save Bill Details</button>
+            </form>
+        </div>
+
+        <!-- Items/Services Tab -->
+        <div id="tab-items" class="content-tab">
+            <h2>Services</h2>
+            
+            <div class="items-form">
+                <div class="form-row">
+                    <div class="form-col" style="flex: 2;">
+                        <label for="itemDescription">Service Description</label>
+                        <input type="text" id="itemDescription" placeholder="Professional / Technical Consultancy Services">
+                    </div>
+                    <div class="form-col">
+                        <label for="itemQty">Quantity</label>
+                        <input type="number" id="itemQty" value="1" min="1">
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-col">
+                        <label for="itemRate">Rate</label>
+                        <input type="number" id="itemRate" value="0.00" min="0" step="0.01">
+                    </div>
+                    <div class="form-col">
+                        <label for="gstRate">GST Rate (%)</label>
+                        <input type="number" id="gstRate" value="0" min="0" max="100" step="0.01">
+                    </div>
+                </div>
+
+                <button type="button" class="btn btn-primary" onclick="addItem()">+ Add Service</button>
+            </div>
+
+            <table class="items-table">
+                <thead>
+                    <tr>
+                        <th>Service Description</th>
+                        <th>Qty</th>
+                        <th>Rate</th>
+                        <th>GST (%)</th>
+                        <th>Amount</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody id="itemsBody">
+                    <!-- Items will be added here -->
+                </tbody>
+            </table>
+
+            <div class="totals-section">
+                <div class="total-row">
+                    <span>Subtotal:</span>
+                    <span id="subtotal">₹0.00</span>
+                </div>
+                <div class="total-row">
+                    <span>GST:</span>
+                    <span id="gstAmount">₹0.00</span>
+                </div>
+                <div class="total-row total">
+                    <span>Grand Total:</span>
+                    <span id="grandTotal">₹0.00</span>
+                </div>
+                <div class="total-row">
+                    <span>Amount in Words:</span>
+                    <span id="amountInWords">Zero</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Send Bill Tab -->
+        <div id="tab-send" class="content-tab">
+            <h2>Send Service Bill</h2>
+            
+            <form class="form-group">
+                <div class="form-row">
+                    <div class="form-col">
+                        <label for="recipientEmail">Recipient Email *</label>
+                        <input type="email" id="recipientEmail" placeholder="recipient@example.com">
+                        <small>Add multiple emails separated by commas</small>
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-col">
+                        <label for="ccEmail">CC Emails</label>
+                        <input type="text" id="ccEmail" placeholder="cc1@example.com, cc2@example.com">
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-col">
+                        <label for="bccEmail">BCC Emails</label>
+                        <input type="text" id="bccEmail" placeholder="bcc@example.com">
+                    </div>
+                </div>
+
+                <button type="button" class="btn btn-success" onclick="sendBill()">📧 Send Service Bill</button>
+            </form>
+
+            <div id="sendStatus" class="status-message"></div>
+        </div>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>

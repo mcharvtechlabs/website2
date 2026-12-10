@@ -12,6 +12,7 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import rateLimit from 'express-rate-limit';
+import { httpProxy } from './proxyUtils.js';
 
 // Load environment variables
 dotenv.config();
@@ -71,8 +72,8 @@ app.use(cors({
 }));
 
 // Body parser with size limits
-app.use(express.json({ limit: '1mb' }));
-app.use(express.urlencoded({ extended: true, limit: '1mb' }));
+app.use(express.json({ limit: '50mb' }));
+app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
 // Static files
 app.use(express.static(join(rootDir, 'public')));
@@ -98,6 +99,15 @@ app.get('/api/status', (req, res) => {
     letterGenerator: 'available',
     timestamp: new Date().toISOString()
   });
+});
+
+const invoiceBackendUrl = process.env.INVOICE_BACKEND_URL || 'http://localhost:3001';
+app.all(['/api/send-invoice', '/api/test-email'], (req, res) => {
+  return httpProxy(req, res, `${invoiceBackendUrl}${req.path}`);
+});
+app.get(['/api/email-status', '/api/invoice-health'], (req, res) => {
+  const backendPath = req.path === '/api/invoice-health' ? '/api/health' : req.path;
+  return httpProxy(req, res, `${invoiceBackendUrl}${backendPath}`);
 });
 
 // Serve Dashboard

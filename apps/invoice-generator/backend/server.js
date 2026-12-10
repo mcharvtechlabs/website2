@@ -5,7 +5,8 @@ const bodyParser = require('body-parser');
 const puppeteer = require('puppeteer');
 const fs = require('fs');
 const path = require('path');
-require('dotenv').config();
+require('dotenv').config({ path: path.join(__dirname, '.env') });
+require('dotenv').config({ path: path.join(__dirname, '../../../.env') });
 
 const app = express();
 
@@ -56,7 +57,7 @@ app.get('/api/health', (req, res) => {
 // Get logo as base64
 function getLogoBase64() {
   try {
-    const logoPath = path.join(__dirname, 'logo.avif');
+    const logoPath = path.join(__dirname, '../frontend/logo.avif');
     if (fs.existsSync(logoPath)) {
       const logoBuffer = fs.readFileSync(logoPath);
       return 'data:image/avif;base64,' + logoBuffer.toString('base64');
@@ -122,9 +123,10 @@ app.post('/api/send-invoice', async (req, res) => {
             background: white;
             color: #333;
           }
-          
-          body > div {
-            padding: 20px;
+
+          @page {
+            size: A4;
+            margin: 3mm 5mm;
           }
         </style>
       </head>
@@ -162,7 +164,8 @@ app.post('/api/send-invoice', async (req, res) => {
       margin: { top: '3mm', bottom: '3mm', left: '5mm', right: '5mm' },
       printBackground: true,
       preferCSSPageSize: false,
-      scale: 1
+      scale: 1,
+      pageRanges: '1'
     });
     await browser.close();
     browser = null;
@@ -456,7 +459,7 @@ app.get('/', (req, res) => {
 });
 
 // Start Server
-const PORT = process.env.PORT || 3000;
+const PORT = process.env.INVOICE_PORT || 3001;
 const HOST = process.env.HOST || 'localhost';
 
 app.listen(PORT, HOST, () => {

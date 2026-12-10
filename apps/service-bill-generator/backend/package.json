@@ -1,0 +1,26 @@
+{
+  "name": "service-bill-generator",
+  "version": "1.0.0",
+  "description": "Professional Service Bill Generator with PDF Download and Email Support",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "dependencies": {
+    "body-parser": "^1.20.2",
+    "cors": "^2.8.5",
+    "dotenv": "^16.3.1",
+    "express": "^4.18.2",
+    "nodemailer": "^6.9.7",
+    "puppeteer": "^24.40.0"
+  },
+  "keywords": [
+    "service-bill",
+    "generator",
+    "email",
+    "pdf"
+  ],
+  "author": "MCHARV TECHLABS",
+  "license": "MIT"
+}
