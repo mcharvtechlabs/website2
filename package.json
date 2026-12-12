@@ -5,8 +5,8 @@
   "type": "module",
   "main": "server/app.js",
   "scripts": {
-    "start": "concurrently \"node server/app.js\" \"cd apps/invoice-generator/backend && npm start\"",
-    "dev": "concurrently \"node --watch server/app.js\" \"cd apps/invoice-generator/backend && npm run dev\"",
+    "start": "node server/app.js",
+    "dev": "node --watch server/app.js",
     "install:all": "npm install && cd apps/invoice-generator/backend && npm install && cd ../../..",
     "start:invoice": "cd apps/invoice-generator/backend && npm start",
     "start:resume": "cd apps/resume-builder/backend && npm start",
