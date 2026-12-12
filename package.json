@@ -15,10 +15,10 @@
     "dev:invoice": "cd apps/invoice-generator/backend && npm run dev",
     "dev:resume": "cd apps/resume-builder/backend && npm run dev",
     "dev:tds": "cd apps/tds-manager/backend && npm run dev",
-    "build": "echo 'Build skipped - server uses Express'",
-    "build:report": "echo 'Report builder not available'",
-    "lint": "echo 'Linting skipped'  ",
-    "test": "echo 'No tests configured yet'"
+    "build": "echo \"Build skipped - server uses Express\"",
+    "build:report": "echo \"Report builder not available\"",
+    "lint": "echo \"Linting skipped\"",
+    "test": "echo \"No tests configured yet\""
   },
   "keywords": [
     "invoice",
@@ -44,7 +44,8 @@
     "passport": "^0.7.0",
     "passport-google-oauth20": "^2.0.0",
     "passport-linkedin-oauth2": "^2.0.0",
-    "pdfkit": "^0.13.0"
+    "pdfkit": "^0.13.0",
+    "puppeteer": "^24.31.0"
   },
   "devDependencies": {
     "nodemon": "^3.0.1"
