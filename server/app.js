@@ -112,7 +112,7 @@ app.get('/api/status', (req, res) => {
   });
 });
 
-const invoiceBackendUrl = process.env.INVOICE_BACKEND_URL || 'http://localhost:3001';
+const invoiceBackendUrl = process.env.INVOICE_BACKEND_URL || 'http://127.0.0.1:3001';
 app.all(['/api/send-invoice', '/api/test-email'], (req, res) => {
   return httpProxy(req, res, `${invoiceBackendUrl}${req.path}`);
 });

@@ -486,7 +486,7 @@ app.get('/', (req, res) => {
 
 // Start Server
 const PORT = process.env.INVOICE_PORT || 3001;
-const HOST = process.env.HOST || 'localhost';
+const HOST = process.env.HOST || '0.0.0.0';
 
 app.listen(PORT, HOST, () => {
   console.log(`
