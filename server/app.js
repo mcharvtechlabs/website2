@@ -13,6 +13,9 @@ import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import rateLimit from 'express-rate-limit';
 import { httpProxy } from './proxyUtils.js';
+import nodemailer from 'nodemailer';
+import crypto from 'crypto';
+import bcrypt from 'bcryptjs';
 
 // Load environment variables
 dotenv.config();
@@ -59,6 +62,14 @@ const apiLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
   max: 30,
   skip: (req) => req.method === 'GET'
+});
+
+const contactLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many enquiries. Please try again later.' }
 });
 
 // CORS - Restricted for production
@@ -108,6 +119,160 @@ app.all(['/api/send-invoice', '/api/test-email'], (req, res) => {
 app.get(['/api/email-status', '/api/invoice-health'], (req, res) => {
   const backendPath = req.path === '/api/invoice-health' ? '/api/health' : req.path;
   return httpProxy(req, res, `${invoiceBackendUrl}${backendPath}`);
+});
+
+app.post('/api/contact', contactLimiter, async (req, res) => {
+  const {
+    firstName = '',
+    lastName = '',
+    email = '',
+    phone = '',
+    service = '',
+    budget = '',
+    timeline = '',
+    message = '',
+    consent = false,
+    company = ''
+  } = req.body;
+
+  if (company) {
+    return res.status(202).json({ success: true });
+  }
+
+  const clean = (value, maxLength = 250) => String(value)
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+    .trim()
+    .slice(0, maxLength);
+  const safeFirstName = clean(firstName, 80);
+  const safeLastName = clean(lastName, 80);
+  const safeEmail = clean(email, 254);
+  const safePhone = clean(phone, 40);
+  const safeService = clean(service, 120);
+  const safeBudget = clean(budget, 80);
+  const safeTimeline = clean(timeline, 80);
+  const safeMessage = clean(message, 5000);
+  const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+  if (!consent || !safeFirstName || !safeService || !safeMessage || !emailPattern.test(safeEmail) || safeMessage.length < 10) {
+    return res.status(400).json({
+      success: false,
+      message: 'Please provide a valid name, email, service and message.'
+    });
+  }
+
+  const hasSmtpConfig = process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASSWORD;
+  const hasServiceConfig = process.env.EMAIL_USER && process.env.EMAIL_PASSWORD;
+  const hasEmailConfig = hasSmtpConfig || hasServiceConfig;
+  if (!hasEmailConfig) {
+    return res.status(503).json({
+      success: false,
+      message: 'Email delivery is not configured. Please email info@mcharvtechlabs.com.'
+    });
+  }
+
+  const mailConfig = hasSmtpConfig
+    ? {
+        host: process.env.SMTP_HOST,
+        port: Number(process.env.SMTP_PORT) || 587,
+        secure: process.env.SMTP_SECURE === 'true',
+        auth: {
+          user: process.env.SMTP_USER,
+          pass: process.env.SMTP_PASSWORD
+        }
+      }
+    : {
+        service: process.env.EMAIL_SERVICE || 'gmail',
+        auth: {
+          user: process.env.EMAIL_USER,
+          pass: process.env.EMAIL_PASSWORD
+        }
+      };
+  const transporter = nodemailer.createTransport({
+    ...mailConfig,
+    connectionTimeout: 10000,
+    socketTimeout: 10000
+  });
+
+  try {
+    await transporter.sendMail({
+      from: process.env.EMAIL_FROM || process.env.SMTP_USER || process.env.EMAIL_USER,
+      to: process.env.CONTACT_EMAIL || 'info@mcharvtechlabs.com',
+      replyTo: safeEmail,
+      subject: `Website enquiry: ${safeService} — ${safeFirstName} ${safeLastName}`.trim(),
+      text: [
+        `Name: ${safeFirstName} ${safeLastName}`.trim(),
+        `Email: ${safeEmail}`,
+        `Phone: ${safePhone || 'Not provided'}`,
+        `Service: ${safeService}`,
+        `Budget: ${safeBudget || 'Not specified'}`,
+        `Timeline: ${safeTimeline || 'Flexible'}`,
+        '',
+        safeMessage
+      ].join('\n')
+    });
+
+    res.json({ success: true, message: 'Your enquiry has been sent successfully.' });
+  } catch (error) {
+    console.error('Contact email failed:', error);
+    res.status(502).json({
+      success: false,
+      message: 'We could not send your enquiry. Please email info@mcharvtechlabs.com.'
+    });
+  }
+});
+
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'mcharv2025';
+const ADMIN_PASSWORD_HASH = process.env.ADMIN_PASSWORD_HASH;
+const ADMIN_SESSION_SECRET = process.env.ADMIN_SESSION_SECRET || process.env.SESSION_SECRET || ADMIN_PASSWORD;
+const ADMIN_COOKIE = 'mh_admin_session';
+
+function signAdminSession() {
+  const payload = Buffer.from('mcharv-admin', 'utf8').toString('base64url');
+  const signature = crypto.createHmac('sha256', ADMIN_SESSION_SECRET).update(payload).digest('base64url');
+  return `${payload}.${signature}`;
+}
+
+function verifyAdminSession(req) {
+  const cookies = (req.headers.cookie || '').split(';').reduce((result, item) => {
+    const separator = item.indexOf('=');
+    if (separator > 0) result[item.slice(0, separator).trim()] = decodeURIComponent(item.slice(separator + 1).trim());
+    return result;
+  }, {});
+  const value = cookies[ADMIN_COOKIE];
+  if (!value) return false;
+  const parts = value.split('.');
+  if (parts.length !== 2) return false;
+  const expected = crypto.createHmac('sha256', ADMIN_SESSION_SECRET).update(parts[0]).digest('base64url');
+  const received = Buffer.from(parts[1]);
+  const expectedBuffer = Buffer.from(expected);
+  return received.length === expectedBuffer.length && crypto.timingSafeEqual(received, expectedBuffer);
+}
+
+app.post('/api/admin/login', (req, res) => {
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  const passwordMatches = ADMIN_PASSWORD_HASH
+    ? bcrypt.compareSync(password, ADMIN_PASSWORD_HASH)
+    : password === ADMIN_PASSWORD;
+  if (!passwordMatches) {
+    return res.status(401).json({ success: false, message: 'Invalid password' });
+  }
+  res.cookie(ADMIN_COOKIE, signAdminSession(), {
+    httpOnly: true,
+    sameSite: 'strict',
+    secure: NODE_ENV === 'production',
+    maxAge: 8 * 60 * 60 * 1000,
+    path: '/'
+  });
+  return res.json({ success: true });
+});
+
+app.get('/api/admin/session', (req, res) => {
+  res.json({ authenticated: verifyAdminSession(req) });
+});
+
+app.post('/api/admin/logout', (req, res) => {
+  res.clearCookie(ADMIN_COOKIE, { path: '/', sameSite: 'strict', secure: NODE_ENV === 'production' });
+  res.json({ success: true });
 });
 
 // Serve Dashboard

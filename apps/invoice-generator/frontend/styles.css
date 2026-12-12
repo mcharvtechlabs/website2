@@ -314,6 +314,109 @@ select:focus-visible {
     resize: vertical;
 }
 
+.logo-controls {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.logo-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: #d7e4f2;
+    font-size: 0.84rem;
+    font-weight: 650;
+}
+
+.logo-toggle input {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--gold);
+}
+
+.logo-remove-btn {
+    min-height: 34px;
+    padding: 6px 12px;
+    border: 1px solid rgba(251, 113, 133, 0.36);
+    border-radius: 8px;
+    background: rgba(251, 113, 133, 0.12);
+    color: #fecdd3;
+    cursor: pointer;
+    font-size: 0.78rem;
+    font-weight: 700;
+}
+
+.logo-remove-btn:hover {
+    background: rgba(251, 113, 133, 0.2);
+}
+
+.saved-info-grid {
+    display: grid;
+    gap: 12px;
+}
+
+.saved-info-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.client-directory-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 10px;
+}
+
+.ai-log-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 12px;
+}
+
+.ai-logs-list {
+    display: grid;
+    gap: 10px;
+    max-height: 300px;
+    overflow: auto;
+    padding-right: 4px;
+}
+
+.ai-log-item {
+    padding: 10px 12px;
+    border: 1px solid var(--border-strong);
+    border-radius: 9px;
+    background: #0a1828;
+}
+
+.ai-log-event {
+    color: #f8fafc;
+    font-weight: 700;
+    font-size: 0.82rem;
+}
+
+.ai-log-detail {
+    margin-top: 4px;
+    color: #afc1d5;
+    font-size: 0.78rem;
+}
+
+.ai-log-time {
+    margin-top: 6px;
+    color: #7f95ad;
+    font-size: 0.72rem;
+}
+
+.ai-log-empty {
+    padding: 14px;
+    border: 1px dashed var(--border-strong);
+    border-radius: 9px;
+    color: #99aec3;
+    font-size: 0.8rem;
+}
+
 .items-container {
     min-width: 0;
 }

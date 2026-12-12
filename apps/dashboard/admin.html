@@ -23,7 +23,10 @@
 
 *{margin:0;padding:0;box-sizing:border-box;}
 html{scroll-behavior:smooth;}
-body{font-family:'Barlow',sans-serif;background:var(--navy);color:var(--text);overflow-x:hidden;}
+body{font-family:'Barlow',sans-serif;background:var(--navy);color:var(--text);overflow-x:hidden;position:relative;}
+body.admin-locked header,body.admin-locked .container{visibility:hidden!important;pointer-events:none!important;}
+body::after{content:'';position:fixed;inset:0;pointer-events:none;z-index:0;background:radial-gradient(420px 420px at var(--cursor-x,82%) var(--cursor-y,38%),rgba(73,169,255,.09),rgba(212,160,50,.025) 38%,transparent 72%),linear-gradient(135deg,transparent 44%,rgba(255,208,91,.018) 44.5%,transparent 45%);will-change:transform;} 
+.admin-cursor-glow{position:fixed;width:360px;height:360px;left:0;top:0;z-index:1;pointer-events:none;border-radius:50%;opacity:.22;transform:translate3d(-50%,-50%,0);background:radial-gradient(circle,rgba(255,208,91,.12),rgba(73,169,255,.06) 38%,transparent 68%);filter:blur(5px);mix-blend-mode:screen;will-change:transform;}
 
 /* GRID BG */
 body::before{
@@ -354,14 +357,14 @@ main::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px;}
 
 </style>
 </head>
-<body>
+<body class="admin-locked">
 
 <!-- Header -->
 <header>
   <div class="header-content">
     <div class="header-left">
       <div class="header-logo">
-        <div class="logo-icon">⚙️</div>
+        <img src="/assets/mcharv-techlabs-logo.png?v=2" alt="Mc'Harv Techlabs" style="width:52px;height:52px;object-fit:contain;filter:contrast(1.04);"/>
         <div class="logo-text">Admin Dashboard</div>
       </div>
       <nav class="header-nav">
@@ -407,7 +410,7 @@ main::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px;}
         <span class="sidebar-icon">👤</span>
         <span>Resume Builder</span>
       </a>
-      <a class="sidebar-link" onclick="showSection('letter')">
+      <a class="sidebar-link" onclick="showSection('tds')">
         <span class="sidebar-icon">💰</span>
         <span>TDS Manager</span>
       </a>
@@ -877,7 +880,6 @@ main::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px;}
 </div>
 
 <script>
-const ADMIN_PASSWORD = 'mcharv2025';
 
 // State Management
 function getState(key, def) {
@@ -906,33 +908,70 @@ if (!localStorage.getItem('mh_documents')) setState('mh_documents', []);
 if (!localStorage.getItem('mh_opportunities')) setState('mh_opportunities', []);
 
 // Login
-function handleLogin(e) {
+async function handleLogin(e) {
   e.preventDefault();
   const password = document.getElementById('passwordInput').value;
-  
-  if (password === ADMIN_PASSWORD) {
+  const error = document.getElementById('loginError');
+  try {
+    const response = await fetch('/api/admin/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password })
+    });
+    const data = await response.json();
+    if (!response.ok || !data.success) throw new Error(data.message || 'Invalid password');
     document.getElementById('loginModal').classList.remove('open');
+    document.body.classList.remove('admin-locked');
     sessionStorage.setItem('adminLoggedIn', 'true');
-    loadAllData();
-  } else {
-    document.getElementById('loginError').style.display = 'block';
+    await loadAllData();
+  } catch (err) {
+    error.textContent = err.message || 'Invalid password';
+    error.style.display = 'block';
   }
 }
 
-function logout() {
+async function logout() {
+  await fetch('/api/admin/logout', { method: 'POST' }).catch(() => {});
   sessionStorage.removeItem('adminLoggedIn');
+  document.body.classList.add('admin-locked');
   document.getElementById('loginModal').classList.add('open');
   document.getElementById('passwordInput').value = '';
   document.getElementById('loginError').style.display = 'none';
 }
 
-// Check login
-window.addEventListener('load', () => {
-  if (!sessionStorage.getItem('adminLoggedIn')) {
+// Check signed server session
+window.addEventListener('load', async () => {
+  document.body.classList.add('admin-locked');
+  if (window.matchMedia('(pointer:fine)').matches && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const glow=document.createElement('div');
+    glow.className='admin-cursor-glow';
+    glow.setAttribute('aria-hidden','true');
+    document.body.appendChild(glow);
+    let raf=0;
+    window.addEventListener('pointermove',event=>{
+      if(raf)return;
+      raf=requestAnimationFrame(()=>{
+        glow.style.transform=`translate3d(${event.clientX}px,${event.clientY}px,0) translate3d(-50%,-50%,0)`;
+        document.body.style.setProperty('--cursor-x',`${(event.clientX/innerWidth)*100}%`);
+        document.body.style.setProperty('--cursor-y',`${(event.clientY/innerHeight)*100}%`);
+        raf=0;
+      });
+    },{passive:true});
+  }
+  let authenticated = false;
+  try {
+    const response = await fetch('/api/admin/session', { cache: 'no-store' });
+    const data = await response.json();
+    authenticated = !!data.authenticated;
+  } catch {}
+  if (!authenticated) {
+    document.body.classList.add('admin-locked');
     document.getElementById('loginModal').classList.add('open');
   } else {
+    document.body.classList.remove('admin-locked');
     document.getElementById('loginModal').classList.remove('open');
-    loadAllData();
+    sessionStorage.setItem('adminLoggedIn', 'true');
+    await loadAllData();
   }
 });
 

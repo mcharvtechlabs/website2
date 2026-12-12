@@ -28,7 +28,7 @@
         <div class="app-body">
             <!-- Main Content Area -->
             <main class="main-content">
-                <form class="invoice-editor" id="invoiceForm" onsubmit="event.preventDefault(); updateInvoice(true);">
+                <form class="invoice-editor" id="invoiceForm">
                     <div class="editor-heading">
                         <div>
                             <h2>Invoice workspace</h2>
@@ -36,15 +36,63 @@
                         </div>
                         <span id="saveStatus" class="save-status"><i class="fas fa-check"></i> Ready</span>
                     </div>
+                <div class="content-tab" id="tab-saved-info">
+                    <div class="tab-header">
+                        <h2><i class="fas fa-database"></i> Saved Information</h2>
+                        <p>Store profiles and reuse later</p>
+                    </div>
+                    <div class="saved-info-grid">
+                        <div class="form-group full-width">
+                            <label>Saved Profiles</label>
+                            <select id="savedProfileSelect">
+                                <option value="">Select a saved profile</option>
+                            </select>
+                        </div>
+                        <div class="saved-info-actions">
+                            <button type="button" class="act-btn" id="addSavedProfileBtn">
+                                <i class="fas fa-plus"></i> Add Current
+                            </button>
+                            <button type="button" class="act-btn" id="loadSavedProfileBtn">
+                                <i class="fas fa-upload"></i> Load Selected
+                            </button>
+                            <button type="button" class="act-btn secondary" id="deleteSavedProfileBtn">
+                                <i class="fas fa-trash"></i> Delete Selected
+                            </button>
+                        </div>
+                    </div>
+                </div>
                 <!-- Company Details Tab -->
                 <div class="content-tab active" id="tab-company">
                     <div class="tab-header">
-                        <h2><i class="fas fa-building"></i> Company Details</h2>
-                        <p>Your company information</p>
+                        <h2><i class="fas fa-building"></i> <span id="issuerHeadingText">Company Details</span></h2>
+                        <p id="issuerHeadingSubtext">Your company information</p>
                     </div>
                     <div class="form-grid">
                         <div class="form-group">
-                            <label>Company Name *</label>
+                            <label>Invoice Type *</label>
+                            <select id="invoiceType" required>
+                                <option value="company" selected>Company Invoice</option>
+                                <option value="personal">Personal Invoice</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Hero Style</label>
+                            <select id="heroStyle">
+                                <option value="corporate" selected>Corporate</option>
+                                <option value="minimal">Minimal</option>
+                                <option value="vivid">Vivid</option>
+                            </select>
+                        </div>
+                        <div class="form-group personal-only hidden">
+                            <label>Your Full Name *</label>
+                            <input type="text" id="personalName" placeholder="Harshitha B P" value="">
+                        </div>
+                        <div class="form-group personal-only hidden">
+                            <label>Personal Tax ID</label>
+                            <input type="text" id="personalTaxId" placeholder="PAN / Tax ID" value="">
+                        </div>
+                        <div class="form-group">
+                            <label id="issuerNameLabel">Company Name *</label>
                             <input type="text" id="companyName" placeholder="MCHARV TECHLABS PRIVATE LIMITED" value="MCHARV TECHLABS PRIVATE LIMITED" required>
                         </div>
                         <div class="form-group">
@@ -55,7 +103,7 @@
                             <label>Phone *</label>
                             <input type="tel" id="companyPhone" placeholder="+44 7775000667" value="+44 7775000667" required>
                         </div>
-                        <div class="form-group">
+                        <div class="form-group company-only">
                             <label>GST Number</label>
                             <input type="text" id="companyGST" placeholder="33AARCM3890L1Z" value="33AARCM3890L1Z">
                         </div>
@@ -63,17 +111,27 @@
                             <label>Address *</label>
                             <textarea id="companyAddress" placeholder="# 53, Near Sharada School, Jayanna Layout, Attibele, Anekal, Bangalore - 562107" required># 53, Near Sharada School, Jayanna Layout, Attibele, Anekal, Bangalore - 562107</textarea>
                         </div>
-                        <div class="form-group">
+                        <div class="form-group company-only">
                             <label>PAN</label>
                             <input type="text" id="companyPAN" placeholder="AARCM3890L" value="AARCM3890L">
                         </div>
-                        <div class="form-group">
+                        <div class="form-group company-only">
                             <label>CIN</label>
                             <input type="text" id="companyCIN" placeholder="U82099KA2023PTC73813" value="U82099KA2023PTC73813">
                         </div>
                         <div class="form-group">
                             <label>Website</label>
                             <input type="url" id="website" placeholder="https://mcharvtechlabs.com/" value="https://mcharvtechlabs.com/">
+                        </div>
+                        <div class="form-group full-width">
+                            <label>Logo</label>
+                            <div class="logo-controls">
+                                <label class="logo-toggle">
+                                    <input type="checkbox" id="showLogo" checked>
+                                    <span>Show logo in invoice</span>
+                                </label>
+                                <button type="button" class="logo-remove-btn" id="removeLogoBtn" title="Hide logo from invoice preview and exports">Remove Logo</button>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -85,6 +143,23 @@
                         <p>Bill to information</p>
                     </div>
                     <div class="form-grid">
+                        <div class="form-group full-width">
+                            <label>Client Directory</label>
+                            <select id="customerProfileSelect">
+                                <option value="">Select a saved client</option>
+                            </select>
+                            <div class="client-directory-actions">
+                                <button type="button" class="act-btn" id="addCustomerProfileBtn">
+                                    <i class="fas fa-plus"></i> Add Client
+                                </button>
+                                <button type="button" class="act-btn" id="loadCustomerProfileBtn">
+                                    <i class="fas fa-upload"></i> Load Client
+                                </button>
+                                <button type="button" class="act-btn secondary" id="deleteCustomerProfileBtn">
+                                    <i class="fas fa-trash"></i> Delete Client
+                                </button>
+                            </div>
+                        </div>
                         <div class="form-group">
                             <label>Customer Name *</label>
                             <input type="text" id="billToName" placeholder="M/s A3X LIMITED" value="M/s A3X LIMITED" required>
@@ -121,7 +196,7 @@
                         </div>
                         <div class="form-group">
                             <label>Currency *</label>
-                            <select id="currency" onchange="updateInvoice()">
+                            <select id="currency">
                                 <option value="USD" selected>USD ($)</option>
                                 <option value="INR">INR (₹)</option>
                                 <option value="EUR">EUR (€)</option>
@@ -158,7 +233,7 @@
                                 </tbody>
                             </table>
                         </div>
-                        <button type="button" class="btn-add-item" onclick="addItem()">
+                        <button type="button" class="btn-add-item" id="addItemBtn">
                             <i class="fas fa-plus"></i> Add Item
                         </button>
                     </div>
@@ -221,6 +296,20 @@ Payment terms: Net 30 days from invoice date.</textarea>
                         </div>
                     </div>
                 </div>
+
+                <div class="content-tab" id="tab-ai-logs">
+                    <div class="tab-header">
+                        <h2><i class="fas fa-robot"></i> AI Logs</h2>
+                        <p>Generated actions and assistant activity</p>
+                    </div>
+                    <div class="ai-log-actions">
+                        <button type="button" class="act-btn secondary" id="clearAiLogsBtn">
+                            <i class="fas fa-trash"></i> Clear Logs
+                        </button>
+                    </div>
+                    <div id="aiLogsList" class="ai-logs-list">
+                    </div>
+                </div>
                 </form>
 
                 <!-- Preview Area -->
@@ -239,27 +328,27 @@ Payment terms: Net 30 days from invoice date.</textarea>
         <!-- Action Bar - Fixed at Bottom -->
         <footer class="action-bar">
             <div class="action-bar-content">
-                <button class="action-btn" onclick="resetInvoice()" title="Start a new invoice">
+                <button class="action-btn" id="newInvoiceBtn" type="button" title="Start a new invoice">
                     <i class="fas fa-file-circle-plus"></i>
                     <span>New Invoice</span>
                 </button>
-                <button class="action-btn" onclick="saveInvoiceDraft()" title="Save this invoice in this browser">
+                <button class="action-btn" id="saveDraftBtn" type="button" title="Save this invoice in this browser">
                     <i class="fas fa-save"></i>
                     <span>Save Draft</span>
                 </button>
-                <button class="action-btn primary" onclick="updateInvoice(true)" title="Save and update preview">
+                <button class="action-btn primary" id="updatePreviewBtn" type="button" title="Save and update preview">
                     <i class="fas fa-refresh"></i>
                     <span>Update Preview</span>
                 </button>
-                <button class="action-btn" onclick="printInvoice()" title="Print invoice">
+                <button class="action-btn" id="printBtn" type="button" title="Print invoice">
                     <i class="fas fa-print"></i>
                     <span>Print</span>
                 </button>
-                <button class="action-btn" onclick="downloadPDF()" title="Download as PDF">
+                <button class="action-btn" id="downloadPdfBtn" type="button" title="Download as PDF">
                     <i class="fas fa-download"></i>
                     <span>Download PDF</span>
                 </button>
-                <button class="action-btn send" onclick="openEmailModal()" title="Send via email">
+                <button class="action-btn send" id="sendEmailBtn" type="button" title="Send via email">
                     <i class="fas fa-envelope"></i>
                     <span>Send Email</span>
                 </button>
@@ -273,7 +362,7 @@ Payment terms: Net 30 days from invoice date.</textarea>
         <div class="modal-content">
             <div class="modal-header">
                 <h2>Send Invoice via Email</h2>
-                <button class="modal-close" onclick="closeEmailModal()">
+                <button class="modal-close" id="modalCloseBtn" type="button">
                     <i class="fas fa-times"></i>
                 </button>
             </div>
@@ -297,10 +386,10 @@ Payment terms: Net 30 days from invoice date.</textarea>
                 <div id="emailStatus" class="email-status"></div>
             </div>
             <div class="modal-footer">
-                <button class="act-btn primary" id="sendInvoiceButton" onclick="sendInvoiceEmail()">
+                <button class="act-btn primary" id="sendInvoiceButton" type="button">
                     <i class="fas fa-send"></i> Send Invoice
                 </button>
-                <button class="act-btn secondary" onclick="closeEmailModal()">
+                <button class="act-btn secondary" id="modalCancelBtn" type="button">
                     <i class="fas fa-times"></i> Cancel
                 </button>
             </div>

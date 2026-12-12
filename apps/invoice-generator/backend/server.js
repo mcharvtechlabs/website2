@@ -158,13 +158,39 @@ app.post('/api/send-invoice', async (req, res) => {
     
     // Wait for images to load
     await new Promise(resolve => setTimeout(resolve, 1500));
+
+    // Fit invoice into a single printable A4 page using uniform scale
+    // to avoid distortion and clipping.
+    const fitScale = await page.evaluate(() => {
+      const MM_TO_PX = 96 / 25.4;
+      const printableWidthPx = (210 - 10) * MM_TO_PX;
+      const printableHeightPx = (297 - 6) * MM_TO_PX;
+
+      const invoiceNode = document.querySelector('.invoice-document');
+      const target = invoiceNode || document.body;
+
+      if (invoiceNode) {
+        invoiceNode.style.transform = 'none';
+        invoiceNode.style.transformOrigin = 'top left';
+        invoiceNode.style.width = '900px';
+      }
+
+      const contentWidth = Math.max(target.scrollWidth, target.getBoundingClientRect().width);
+      const contentHeight = Math.max(target.scrollHeight, target.getBoundingClientRect().height);
+
+      const widthScale = printableWidthPx / contentWidth;
+      const heightScale = printableHeightPx / contentHeight;
+      const uniformScale = Math.min(1, widthScale, heightScale);
+
+      return Number.isFinite(uniformScale) ? Number(Math.max(0.1, uniformScale).toFixed(3)) : 1;
+    });
     
     const pdfBuffer = await page.pdf({
       format: 'A4',
       margin: { top: '3mm', bottom: '3mm', left: '5mm', right: '5mm' },
       printBackground: true,
       preferCSSPageSize: false,
-      scale: 1,
+      scale: fitScale,
       pageRanges: '1'
     });
     await browser.close();

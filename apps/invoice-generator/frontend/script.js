@@ -2,6 +2,10 @@
 
 // Initialize invoiceData
 let invoiceData = {
+    invoiceType: 'company',
+    heroStyle: 'corporate',
+    personalName: '',
+    personalTaxId: '',
     companyName: 'MCHARV TECHLABS PRIVATE LIMITED',
     companyAddress: '# 53, Near Sharada School, Jayanna Layout, Attibele, Anekal, Bangalore - 562107',
     companyEmail: 'info@mcharvtechlabs.com',
@@ -17,12 +21,13 @@ let invoiceData = {
     invoiceDate: new Date().toISOString().split('T')[0],
     servicePeriod: '', // Will be set by getCurrentMonthYear()
     accountName: 'MCHARV TECHLABS PRIVATE LIMITED',
-    accountNumber: '4388650006646',
+    accountNumber: '438805000646',
     bankName: 'ICICI Bank',
     bankBranch: 'Attibele',
     ifscCode: 'ICIC0004388',
     swiftCode: 'ICICNRB002',
     website: 'https://mcharvtechlabs.com/',
+    showLogo: true,
     thankYouMsg: 'We appreciate your business. Thank you!',
     termsConditions: 'Please mention the invoice number in your payment reference.\nThis is a computer-generated invoice and does not require a signature.\nPayment terms: Net 30 days from invoice date.',
     notes: '',
@@ -40,7 +45,150 @@ let invoiceData = {
 };
 
 const DRAFT_KEY = 'mcharv-invoice-draft-v1';
+const AI_LOG_KEY = 'mcharv-invoice-ai-logs-v1';
+const PROFILES_KEY = 'mcharv-invoice-profiles-v1';
+const CUSTOMER_PROFILES_KEY = 'mcharv-customer-profiles-v1';
 let saveTimer;
+let aiLogs = [];
+let lastDraftLogAt = 0;
+let savedProfiles = [];
+let customerProfiles = [];
+
+const DEFAULT_CUSTOMER_PROFILES = [
+    {
+        id: 'client-a3x',
+        name: 'A3X Limited',
+        billToName: 'M/s A3X LIMITED',
+        billToEmail: '',
+        billToAddress: '62 Bartholomew Street, Newbury, Berkshire, England, RG14 7BE.',
+        billToCompanyNum: '16409419'
+    },
+    {
+        id: 'client-akm',
+        name: 'AK&M Consultancy Limited',
+        billToName: 'AK&M Consultancy Limited',
+        billToEmail: '',
+        billToAddress: '1 The Firs, Newbury, RG14 2DG, United Kingdom',
+        billToCompanyNum: '16195865'
+    }
+];
+
+const INVOICE_TYPE_PRESETS = {
+    personal: {
+        personalName: 'Harshitha Bidarahalli Padmanabha',
+        personalTaxId: '',
+        companyName: 'Harshitha Bidarahalli Padmanabha',
+        companyAddress: 'Flat74, Emerald House, London Road, Newbury Business Park, Newbury, RG14 2FX',
+        companyEmail: 'harshithabp798@gmail.com',
+        companyPhone: '+44 7775000667',
+        companyGST: '',
+        companyPAN: '',
+        companyCIN: '',
+        website: '',
+        showLogo: false,
+        accountName: 'Harshitha Bidarahalli Padmanabha',
+        accountNumber: '',
+        bankName: 'Lloyds Bank',
+        bankBranch: 'Newbury',
+        ifscCode: '',
+        swiftCode: '',
+        currency: 'GBP',
+        servicePeriod: 'Services for July, August, September, October, November, December 2026',
+        items: [
+            {
+                id: 1,
+                description: 'Software Test service - July 2026',
+                qty: 1,
+                rate: 1025.00
+            },
+            {
+                id: 2,
+                description: 'Software Test service - August 2026',
+                qty: 1,
+                rate: 1300.00
+            },
+            {
+                id: 3,
+                description: 'Software Test service - September 2026',
+                qty: 1,
+                rate: 1300.00
+            },
+            {
+                id: 4,
+                description: 'Software Test service - October 2026',
+                qty: 1,
+                rate: 1300.00
+            },
+            {
+                id: 5,
+                description: 'Software Test service - November 2026',
+                qty: 1,
+                rate: 1300.00
+            },
+            {
+                id: 6,
+                description: 'Software Test service - December 2026',
+                qty: 1,
+                rate: 1300.00
+            }
+        ],
+        customText: {
+            fromHeading: '📤 FROM (SELF EMPLOYED - SERVICE PROVIDER)',
+            companyGSTLabel: 'Tax ID:',
+            companyPANLabel: 'Tax ID:',
+            companyCINLabel: '',
+            tagline: '✓ Professional Services & Solutions'
+        }
+    },
+    company: {
+        personalName: '',
+        personalTaxId: '',
+        companyName: 'MCHARV TECHLABS PRIVATE LIMITED',
+        companyAddress: '# 53, Near Sharada School, Jayanna Layout, Attibele, Anekal, Bangalore - 562107',
+        companyEmail: 'info@mcharvtechlabs.com',
+        companyPhone: '+44 7775000667',
+        companyGST: '33AARCM3890L1Z',
+        companyPAN: 'AARCM3890L',
+        companyCIN: 'U82099KA2023PTC73813',
+        website: 'https://mcharvtechlabs.com/',
+        showLogo: true,
+        accountName: 'MCHARV TECHLABS PRIVATE LIMITED',
+        accountNumber: '438805000646',
+        bankName: 'ICICI Bank',
+        bankBranch: 'Attibele',
+        ifscCode: 'ICIC0004388',
+        swiftCode: 'ICICNRB002',
+        currency: 'GBP',
+        servicePeriod: 'Services for July, August, September, October, November 2026',
+        items: [
+            {
+                id: 1,
+                description: 'Test Automation Framework - IoT 2026',
+                qty: 1,
+                rate: 5400.00
+            },
+            {
+                id: 2,
+                description: 'Design support for ACM',
+                qty: 1,
+                rate: 2300.00
+            },
+            {
+                id: 3,
+                description: 'Consultancy support for Simetric',
+                qty: 1,
+                rate: 2250.00
+            }
+        ],
+        customText: {
+            fromHeading: '📤 FROM (Service Provider)',
+            companyGSTLabel: 'GSTIN:',
+            companyPANLabel: 'PAN:',
+            companyCINLabel: 'CIN:',
+            tagline: '✓ Professional Services & Solutions'
+        }
+    }
+};
 
 function escapeHtml(value) {
     return String(value ?? '')
@@ -64,6 +212,361 @@ function safeUrl(value) {
     }
 }
 
+function getIssuerName() {
+    if (invoiceData.invoiceType === 'personal') {
+        return (invoiceData.personalName || invoiceData.companyName || 'Freelancer').trim();
+    }
+    return (invoiceData.companyName || 'Company').trim();
+}
+
+function getHeroStyles() {
+    const themes = {
+        corporate: {
+            accent: '#1e40af',
+            edge: '#1a365d',
+            headerBackground: 'linear-gradient(90deg, #f8fafc 0%, #eff6ff 100%)'
+        },
+        minimal: {
+            accent: '#334155',
+            edge: '#0f172a',
+            headerBackground: 'linear-gradient(90deg, #ffffff 0%, #f8fafc 100%)'
+        },
+        vivid: {
+            accent: '#7c3aed',
+            edge: '#312e81',
+            headerBackground: 'linear-gradient(90deg, #eef2ff 0%, #faf5ff 100%)'
+        }
+    };
+    return themes[invoiceData.heroStyle] || themes.corporate;
+}
+
+function loadAiLogs() {
+    try {
+        const parsed = JSON.parse(localStorage.getItem(AI_LOG_KEY));
+        if (Array.isArray(parsed)) {
+            aiLogs = parsed.filter(log => log && log.timestamp && log.event).slice(0, 100);
+        }
+    } catch (error) {
+        console.warn('Unable to load AI logs:', error);
+        aiLogs = [];
+    }
+}
+
+function persistAiLogs() {
+    try {
+        localStorage.setItem(AI_LOG_KEY, JSON.stringify(aiLogs));
+    } catch (error) {
+        console.warn('Unable to persist AI logs:', error);
+    }
+}
+
+function addAiLog(event, detail = '') {
+    aiLogs.unshift({
+        event,
+        detail,
+        timestamp: new Date().toISOString()
+    });
+    aiLogs = aiLogs.slice(0, 100);
+    persistAiLogs();
+    renderAiLogs();
+}
+
+function renderAiLogs() {
+    const list = document.getElementById('aiLogsList');
+    if (!list) return;
+    if (!aiLogs.length) {
+        list.innerHTML = '<div class="ai-log-empty">No AI logs yet. Start editing to generate activity logs.</div>';
+        return;
+    }
+
+    list.innerHTML = aiLogs.map(log => {
+        const timeLabel = new Date(log.timestamp).toLocaleString();
+        return `
+            <article class="ai-log-item">
+                <div class="ai-log-event">${escapeHtml(log.event)}</div>
+                <div class="ai-log-detail">${escapeHtml(log.detail || 'No extra details')}</div>
+                <div class="ai-log-time">${escapeHtml(timeLabel)}</div>
+            </article>
+        `;
+    }).join('');
+}
+
+function applyInvoiceVariantUI() {
+    const isPersonal = invoiceData.invoiceType === 'personal';
+    document.querySelectorAll('.company-only').forEach(node => {
+        node.classList.toggle('hidden', isPersonal);
+    });
+    document.querySelectorAll('.personal-only').forEach(node => {
+        node.classList.toggle('hidden', !isPersonal);
+    });
+
+    const issuerHeadingText = document.getElementById('issuerHeadingText');
+    const issuerHeadingSubtext = document.getElementById('issuerHeadingSubtext');
+    const issuerNameLabel = document.getElementById('issuerNameLabel');
+
+    if (issuerHeadingText) issuerHeadingText.textContent = isPersonal ? 'Personal Details' : 'Company Details';
+    if (issuerHeadingSubtext) issuerHeadingSubtext.textContent = isPersonal ? 'Your personal billing information' : 'Your company information';
+    if (issuerNameLabel) issuerNameLabel.textContent = isPersonal ? 'Display Name *' : 'Company Name *';
+
+    const personalNameField = document.getElementById('personalName');
+    if (personalNameField) {
+        personalNameField.required = isPersonal;
+    }
+}
+
+function applyInvoiceTypePreset(invoiceType) {
+    const preset = INVOICE_TYPE_PRESETS[invoiceType];
+    if (!preset) return;
+
+    invoiceData = {
+        ...invoiceData,
+        ...preset,
+        items: Array.isArray(preset.items)
+            ? preset.items.map((item, index) => ({
+                id: Number.isFinite(Number(item.id)) ? Number(item.id) : index + 1,
+                description: String(item.description ?? ''),
+                qty: Math.max(0.01, Number(item.qty) || 1),
+                rate: Math.max(0, Number(item.rate) || 0)
+            }))
+            : invoiceData.items,
+        invoiceType,
+        customText: {
+            ...(invoiceData.customText || {}),
+            ...(preset.customText || {})
+        }
+    };
+}
+
+function loadSavedProfiles() {
+    try {
+        const parsed = JSON.parse(localStorage.getItem(PROFILES_KEY));
+        savedProfiles = Array.isArray(parsed) ? parsed : [];
+    } catch (error) {
+        console.warn('Unable to load saved profiles:', error);
+        savedProfiles = [];
+    }
+}
+
+function persistSavedProfiles() {
+    try {
+        localStorage.setItem(PROFILES_KEY, JSON.stringify(savedProfiles));
+    } catch (error) {
+        console.warn('Unable to save profiles:', error);
+    }
+}
+
+function renderSavedProfiles() {
+    const select = document.getElementById('savedProfileSelect');
+    if (!select) return;
+    const previousValue = select.value;
+    select.innerHTML = '<option value="">Select a saved profile</option>';
+    savedProfiles.forEach(profile => {
+        const option = document.createElement('option');
+        option.value = profile.id;
+        option.textContent = `${profile.name} (${profile.invoiceType === 'personal' ? 'Personal' : 'Company'})`;
+        select.appendChild(option);
+    });
+    if (previousValue && savedProfiles.some(profile => profile.id === previousValue)) {
+        select.value = previousValue;
+    }
+}
+
+function getProfileSnapshot() {
+    return {
+        ...invoiceData,
+        items: invoiceData.items.map(item => ({ ...item })),
+        customText: { ...(invoiceData.customText || {}) }
+    };
+}
+
+function addCurrentProfile() {
+    syncInvoiceFromForm();
+    const suggestedName = `${invoiceData.invoiceType === 'personal' ? 'Personal' : 'Company'}-${invoiceData.billToName || invoiceData.invoiceNumber || 'Profile'}`;
+    const profileName = window.prompt('Profile name', suggestedName);
+    if (!profileName || !profileName.trim()) return;
+
+    const profile = {
+        id: `profile-${Date.now()}`,
+        name: profileName.trim(),
+        invoiceType: invoiceData.invoiceType,
+        data: getProfileSnapshot()
+    };
+    savedProfiles.unshift(profile);
+    savedProfiles = savedProfiles.slice(0, 50);
+    persistSavedProfiles();
+    renderSavedProfiles();
+    const select = document.getElementById('savedProfileSelect');
+    if (select) select.value = profile.id;
+    addAiLog('Profile saved', `Saved reusable profile "${profile.name}".`);
+}
+
+function loadSelectedProfile() {
+    const select = document.getElementById('savedProfileSelect');
+    const selectedId = select?.value;
+    if (!selectedId) {
+        window.alert('Please select a profile to load.');
+        return;
+    }
+    const profile = savedProfiles.find(entry => entry.id === selectedId);
+    if (!profile) {
+        window.alert('Profile not found.');
+        return;
+    }
+
+    invoiceData = {
+        ...invoiceData,
+        ...profile.data,
+        items: Array.isArray(profile.data.items) ? profile.data.items.map((item, index) => ({
+            id: Number.isFinite(Number(item.id)) ? Number(item.id) : index + 1,
+            description: String(item.description ?? ''),
+            qty: Math.max(0.01, Number(item.qty) || 1),
+            rate: Math.max(0, Number(item.rate) || 0)
+        })) : invoiceData.items,
+        customText: profile.data.customText && typeof profile.data.customText === 'object' ? profile.data.customText : {}
+    };
+
+    populateInvoiceForm();
+    applyInvoiceVariantUI();
+    initializeItems();
+    generateInvoice();
+    saveInvoiceDraft();
+    addAiLog('Profile loaded', `Loaded profile "${profile.name}".`);
+}
+
+function deleteSelectedProfile() {
+    const select = document.getElementById('savedProfileSelect');
+    const selectedId = select?.value;
+    if (!selectedId) {
+        window.alert('Please select a profile to delete.');
+        return;
+    }
+    const profile = savedProfiles.find(entry => entry.id === selectedId);
+    if (!profile) return;
+    if (!window.confirm(`Delete profile "${profile.name}"?`)) return;
+
+    savedProfiles = savedProfiles.filter(entry => entry.id !== selectedId);
+    persistSavedProfiles();
+    renderSavedProfiles();
+    addAiLog('Profile deleted', `Deleted profile "${profile.name}".`);
+}
+
+function normalizeCustomerProfile(profile, index = 0) {
+    const rawName = String(profile.name || profile.billToName || `Client ${index + 1}`).trim();
+    return {
+        id: String(profile.id || `client-${Date.now()}-${index}`),
+        name: rawName || `Client ${index + 1}`,
+        billToName: String(profile.billToName || '').trim(),
+        billToEmail: String(profile.billToEmail || '').trim(),
+        billToAddress: String(profile.billToAddress || '').trim(),
+        billToCompanyNum: String(profile.billToCompanyNum || '').trim()
+    };
+}
+
+function loadCustomerProfiles() {
+    try {
+        const parsed = JSON.parse(localStorage.getItem(CUSTOMER_PROFILES_KEY));
+        if (Array.isArray(parsed) && parsed.length) {
+            customerProfiles = parsed.map((profile, index) => normalizeCustomerProfile(profile, index));
+            return;
+        }
+    } catch (error) {
+        console.warn('Unable to load customer profiles:', error);
+    }
+    customerProfiles = DEFAULT_CUSTOMER_PROFILES.map((profile, index) => normalizeCustomerProfile(profile, index));
+    persistCustomerProfiles();
+}
+
+function persistCustomerProfiles() {
+    try {
+        localStorage.setItem(CUSTOMER_PROFILES_KEY, JSON.stringify(customerProfiles));
+    } catch (error) {
+        console.warn('Unable to save customer profiles:', error);
+    }
+}
+
+function renderCustomerProfiles() {
+    const select = document.getElementById('customerProfileSelect');
+    if (!select) return;
+    const previousValue = select.value;
+    select.innerHTML = '<option value="">Select a saved client</option>';
+    customerProfiles.forEach(profile => {
+        const option = document.createElement('option');
+        option.value = profile.id;
+        option.textContent = profile.name;
+        select.appendChild(option);
+    });
+    if (previousValue && customerProfiles.some(profile => profile.id === previousValue)) {
+        select.value = previousValue;
+    }
+}
+
+function addCurrentCustomerProfile() {
+    syncInvoiceFromForm();
+    const suggestedName = invoiceData.billToName || 'New Client';
+    const profileName = window.prompt('Client profile name', suggestedName);
+    if (!profileName || !profileName.trim()) return;
+
+    const profile = normalizeCustomerProfile({
+        id: `client-${Date.now()}`,
+        name: profileName.trim(),
+        billToName: invoiceData.billToName,
+        billToEmail: invoiceData.billToEmail,
+        billToAddress: invoiceData.billToAddress,
+        billToCompanyNum: invoiceData.billToCompanyNum
+    });
+
+    customerProfiles.unshift(profile);
+    customerProfiles = customerProfiles.slice(0, 100);
+    persistCustomerProfiles();
+    renderCustomerProfiles();
+    const select = document.getElementById('customerProfileSelect');
+    if (select) select.value = profile.id;
+    addAiLog('Client profile saved', `Saved ${profile.name}.`);
+}
+
+function loadSelectedCustomerProfile() {
+    const select = document.getElementById('customerProfileSelect');
+    const selectedId = select?.value;
+    if (!selectedId) {
+        window.alert('Please select a client profile to load.');
+        return;
+    }
+
+    const profile = customerProfiles.find(entry => entry.id === selectedId);
+    if (!profile) {
+        window.alert('Selected client profile was not found.');
+        return;
+    }
+
+    invoiceData.billToName = profile.billToName;
+    invoiceData.billToEmail = profile.billToEmail;
+    invoiceData.billToAddress = profile.billToAddress;
+    invoiceData.billToCompanyNum = profile.billToCompanyNum;
+
+    populateInvoiceForm();
+    generateInvoice();
+    scheduleInvoiceSave();
+    addAiLog('Client profile loaded', `Loaded ${profile.name}.`);
+}
+
+function deleteSelectedCustomerProfile() {
+    const select = document.getElementById('customerProfileSelect');
+    const selectedId = select?.value;
+    if (!selectedId) {
+        window.alert('Please select a client profile to delete.');
+        return;
+    }
+
+    const profile = customerProfiles.find(entry => entry.id === selectedId);
+    if (!profile) return;
+    if (!window.confirm(`Delete client profile "${profile.name}"?`)) return;
+
+    customerProfiles = customerProfiles.filter(entry => entry.id !== selectedId);
+    persistCustomerProfiles();
+    renderCustomerProfiles();
+    addAiLog('Client profile deleted', `Deleted ${profile.name}.`);
+}
+
 // Get current month name and update invoice number with month
 function getCurrentMonthYear() {
     const today = new Date();
@@ -81,11 +584,19 @@ function getCurrentMonthYear() {
 
 // Set today's date as default and current month
 document.addEventListener('DOMContentLoaded', function() {
+    loadAiLogs();
+    loadSavedProfiles();
+    loadCustomerProfiles();
     if (!restoreInvoiceDraft()) {
         invoiceData.invoiceDate = new Date().toISOString().split('T')[0];
         invoiceData.servicePeriod = getCurrentMonthYear();
     }
     populateInvoiceForm();
+    applyInvoiceVariantUI();
+    renderAiLogs();
+    renderSavedProfiles();
+    renderCustomerProfiles();
+    wireActionButtons();
     initializeItems();
     generateInvoice();
     fitInvoicePreview();
@@ -102,6 +613,58 @@ document.addEventListener('DOMContentLoaded', function() {
         window.addEventListener('resize', fitInvoicePreview);
     }
 });
+
+function wireActionButtons() {
+    const form = document.getElementById('invoiceForm');
+    if (form) {
+        form.addEventListener('submit', (event) => {
+            event.preventDefault();
+            updateInvoice(true);
+        });
+    }
+
+    document.getElementById('addItemBtn')?.addEventListener('click', addItem);
+    document.getElementById('removeLogoBtn')?.addEventListener('click', () => {
+        const showLogoCheckbox = document.getElementById('showLogo');
+        if (showLogoCheckbox) {
+            showLogoCheckbox.checked = false;
+        }
+        handleInvoiceInput();
+        addAiLog('Logo removed', 'Logo hidden for preview, PDF, and email.');
+    });
+    document.getElementById('invoiceType')?.addEventListener('change', () => {
+        const selectedType = document.getElementById('invoiceType')?.value || 'company';
+        applyInvoiceTypePreset(selectedType);
+        populateInvoiceForm();
+        applyInvoiceVariantUI();
+        initializeItems();
+        generateInvoice();
+        scheduleInvoiceSave();
+        addAiLog('Invoice variant changed', `Switched to ${invoiceData.invoiceType} mode.`);
+    });
+    document.getElementById('clearAiLogsBtn')?.addEventListener('click', () => {
+        aiLogs = [];
+        persistAiLogs();
+        renderAiLogs();
+    });
+    document.getElementById('addSavedProfileBtn')?.addEventListener('click', addCurrentProfile);
+    document.getElementById('loadSavedProfileBtn')?.addEventListener('click', loadSelectedProfile);
+    document.getElementById('deleteSavedProfileBtn')?.addEventListener('click', deleteSelectedProfile);
+    document.getElementById('addCustomerProfileBtn')?.addEventListener('click', addCurrentCustomerProfile);
+    document.getElementById('loadCustomerProfileBtn')?.addEventListener('click', loadSelectedCustomerProfile);
+    document.getElementById('deleteCustomerProfileBtn')?.addEventListener('click', deleteSelectedCustomerProfile);
+
+    document.getElementById('newInvoiceBtn')?.addEventListener('click', resetInvoice);
+    document.getElementById('saveDraftBtn')?.addEventListener('click', saveInvoiceDraft);
+    document.getElementById('updatePreviewBtn')?.addEventListener('click', () => updateInvoice(true));
+    document.getElementById('printBtn')?.addEventListener('click', printInvoice);
+    document.getElementById('downloadPdfBtn')?.addEventListener('click', downloadPDF);
+    document.getElementById('sendEmailBtn')?.addEventListener('click', openEmailModal);
+
+    document.getElementById('modalCloseBtn')?.addEventListener('click', closeEmailModal);
+    document.getElementById('modalCancelBtn')?.addEventListener('click', closeEmailModal);
+    document.getElementById('sendInvoiceButton')?.addEventListener('click', sendInvoiceEmail);
+}
 
 function fitInvoicePreview() {
     const preview = document.getElementById('invoicePreview');
@@ -128,6 +691,7 @@ function switchTab(tabName) {
 
 function handleInvoiceInput() {
     syncInvoiceFromForm();
+    applyInvoiceVariantUI();
     generateInvoice();
     scheduleInvoiceSave();
 }
@@ -157,14 +721,56 @@ function addItemRow(item, sno) {
     const tbody = document.getElementById('itemsBody');
     const tr = document.createElement('tr');
     tr.dataset.itemId = item.id;
-    tr.innerHTML = `
-        <td>${sno}</td>
-        <td><input type="text" value="${escapeHtml(item.description)}" aria-label="Item ${sno} description" oninput="updateItem(${item.id}, 'description', this.value)"></td>
-        <td><input type="number" value="${item.qty}" min="0.01" step="0.01" aria-label="Item ${sno} quantity" oninput="updateItem(${item.id}, 'qty', parseFloat(this.value))"></td>
-        <td><input type="number" value="${Number(item.rate).toFixed(2)}" min="0" step="0.01" aria-label="Item ${sno} rate" oninput="updateItem(${item.id}, 'rate', parseFloat(this.value))"></td>
-        <td>${(item.qty * item.rate).toFixed(2)}</td>
-        <td><button class="delete-btn" onclick="deleteItem(${item.id})">Delete</button></td>
-    `;
+
+    const serialCell = document.createElement('td');
+    serialCell.textContent = String(sno);
+
+    const descriptionCell = document.createElement('td');
+    const descriptionInput = document.createElement('input');
+    descriptionInput.type = 'text';
+    descriptionInput.value = item.description;
+    descriptionInput.setAttribute('aria-label', `Item ${sno} description`);
+    descriptionInput.addEventListener('input', (event) => {
+        updateItem(item.id, 'description', event.target.value);
+    });
+    descriptionCell.appendChild(descriptionInput);
+
+    const qtyCell = document.createElement('td');
+    const qtyInput = document.createElement('input');
+    qtyInput.type = 'number';
+    qtyInput.value = String(item.qty);
+    qtyInput.min = '0.01';
+    qtyInput.step = '0.01';
+    qtyInput.setAttribute('aria-label', `Item ${sno} quantity`);
+    qtyInput.addEventListener('input', (event) => {
+        updateItem(item.id, 'qty', parseFloat(event.target.value));
+    });
+    qtyCell.appendChild(qtyInput);
+
+    const rateCell = document.createElement('td');
+    const rateInput = document.createElement('input');
+    rateInput.type = 'number';
+    rateInput.value = Number(item.rate).toFixed(2);
+    rateInput.min = '0';
+    rateInput.step = '0.01';
+    rateInput.setAttribute('aria-label', `Item ${sno} rate`);
+    rateInput.addEventListener('input', (event) => {
+        updateItem(item.id, 'rate', parseFloat(event.target.value));
+    });
+    rateCell.appendChild(rateInput);
+
+    const amountCell = document.createElement('td');
+    amountCell.textContent = (item.qty * item.rate).toFixed(2);
+
+    const actionCell = document.createElement('td');
+    const deleteButton = document.createElement('button');
+    deleteButton.className = 'delete-btn';
+    deleteButton.type = 'button';
+    deleteButton.textContent = 'Delete';
+    deleteButton.addEventListener('click', () => deleteItem(item.id));
+    actionCell.appendChild(deleteButton);
+
+    tr.append(serialCell, descriptionCell, qtyCell, rateCell, amountCell, actionCell);
     tbody.appendChild(tr);
 }
 
@@ -180,6 +786,7 @@ function addItem() {
     initializeItems();
     generateInvoice();
     scheduleInvoiceSave();
+    addAiLog('Line item added', `Total items: ${invoiceData.items.length}`);
 }
 
 // Update Item
@@ -210,10 +817,15 @@ function deleteItem(id) {
     initializeItems();
     generateInvoice();
     scheduleInvoiceSave();
+    addAiLog('Line item deleted', `Removed item #${id}. Remaining: ${invoiceData.items.length}`);
 }
 
 // Update Invoice from Form
 function syncInvoiceFromForm() {
+    invoiceData.invoiceType = document.getElementById('invoiceType')?.value || invoiceData.invoiceType || 'company';
+    invoiceData.heroStyle = document.getElementById('heroStyle')?.value || invoiceData.heroStyle || 'corporate';
+    invoiceData.personalName = document.getElementById('personalName')?.value || '';
+    invoiceData.personalTaxId = document.getElementById('personalTaxId')?.value || '';
     invoiceData.companyName = document.getElementById('companyName').value;
     invoiceData.companyAddress = document.getElementById('companyAddress').value;
     invoiceData.companyEmail = document.getElementById('companyEmail').value;
@@ -236,6 +848,7 @@ function syncInvoiceFromForm() {
     invoiceData.ifscCode = document.getElementById('ifscCode').value;
     invoiceData.swiftCode = document.getElementById('swiftCode').value;
     invoiceData.website = document.getElementById('website').value;
+    invoiceData.showLogo = document.getElementById('showLogo')?.checked ?? true;
     invoiceData.thankYouMsg = document.getElementById('thankYouMsg').value;
     invoiceData.termsConditions = document.getElementById('termsConditions').value;
     invoiceData.notes = document.getElementById('notes').value;
@@ -243,8 +856,10 @@ function syncInvoiceFromForm() {
 
 function updateInvoice(showPreview = false) {
     syncInvoiceFromForm();
+    applyInvoiceVariantUI();
     generateInvoice();
     saveInvoiceDraft();
+    addAiLog('Invoice preview updated', `Variant: ${invoiceData.invoiceType}, Hero: ${invoiceData.heroStyle}`);
     if (showPreview) {
         document.getElementById('tab-preview').scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
@@ -254,7 +869,11 @@ function populateInvoiceForm() {
     Object.entries(invoiceData).forEach(([key, value]) => {
         const field = document.getElementById(key);
         if (field && key !== 'items' && key !== 'gstRate') {
-            field.value = value ?? '';
+            if (field.type === 'checkbox') {
+                field.checked = Boolean(value);
+            } else {
+                field.value = value ?? '';
+            }
         }
     });
 }
@@ -272,6 +891,11 @@ function saveInvoiceDraft() {
     try {
         localStorage.setItem(DRAFT_KEY, JSON.stringify(invoiceData));
         if (saveStatus) saveStatus.innerHTML = '<i class="fas fa-check"></i> Saved locally';
+        const now = Date.now();
+        if (now - lastDraftLogAt > 15000) {
+            addAiLog('Draft saved', `Invoice ${invoiceData.invoiceNumber || 'without number'} stored locally.`);
+            lastDraftLogAt = now;
+        }
         return true;
     } catch (error) {
         console.error('Unable to save invoice draft:', error);
@@ -306,6 +930,7 @@ function restoreInvoiceDraft() {
 function resetInvoice() {
     if (!window.confirm('Start a new invoice? The saved draft in this browser will be replaced.')) return;
     localStorage.removeItem(DRAFT_KEY);
+    addAiLog('Invoice reset', 'Started a fresh invoice workspace.');
     window.location.reload();
 }
 
@@ -419,6 +1044,26 @@ function generateInvoice() {
     const amountWords = getAmountInWords(parseFloat(totals.grandTotal));
     const currencySymbol = getCurrencySymbol();
     const currencyLabel = getCurrencyLabel();
+    const isPersonal = invoiceData.invoiceType === 'personal';
+    const issuerName = getIssuerName();
+    const heroStyles = getHeroStyles();
+    const issuerNameField = isPersonal ? 'personalName' : 'companyName';
+    const issuerCardHeading = isPersonal ? '📤 FROM (Freelancer)' : '📤 FROM (Service Provider)';
+    const issuerRegLines = [];
+    if (isPersonal) {
+        issuerRegLines.push(`<div style="font-size: 11px; color: #0c4a6e; margin-bottom: 3px;"><strong data-editable="custom:companyPANLabel">${invoiceText('companyPANLabel', 'Tax ID:')}</strong> <span style="color: #164e63; font-family: 'Courier New', monospace;" data-editable="personalTaxId">${escapeHtml(invoiceData.personalTaxId || invoiceData.companyPAN || '-')}</span></div>`);
+    } else {
+        if (String(invoiceData.companyGST || '').trim()) {
+            issuerRegLines.push(`<div style="font-size: 11px; color: #0c4a6e; margin-bottom: 3px;"><strong data-editable="custom:companyGSTLabel">${invoiceText('companyGSTLabel', 'GSTIN:')}</strong> <span style="color: #164e63; font-family: 'Courier New', monospace;" data-editable="companyGST">${escapeHtml(invoiceData.companyGST)}</span></div>`);
+        }
+        if (String(invoiceData.companyPAN || '').trim()) {
+            issuerRegLines.push(`<div style="font-size: 11px; color: #0c4a6e; margin-bottom: 3px;"><strong data-editable="custom:companyPANLabel">${invoiceText('companyPANLabel', 'PAN:')}</strong> <span style="color: #164e63; font-family: 'Courier New', monospace;" data-editable="companyPAN">${escapeHtml(invoiceData.companyPAN)}</span></div>`);
+        }
+        if (String(invoiceData.companyCIN || '').trim()) {
+            issuerRegLines.push(`<div style="font-size: 11px; color: #0c4a6e;"><strong data-editable="custom:companyCINLabel">${invoiceText('companyCINLabel', 'CIN:')}</strong> <span style="color: #164e63; font-family: 'Courier New', monospace;" data-editable="companyCIN">${escapeHtml(invoiceData.companyCIN)}</span></div>`);
+        }
+    }
+    const issuerRegLine = issuerRegLines.join('');
     const termsHtml = invoiceData.termsConditions
         .split(/\r?\n/)
         .filter(Boolean)
@@ -426,6 +1071,9 @@ function generateInvoice() {
         .join('<br/>');
     const notesHtml = invoiceData.notes
         ? `<div style="margin-bottom: 20px; padding: 12px 16px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px;"><strong>Notes:</strong> <span data-editable="notes">${escapeHtml(invoiceData.notes).replace(/\n/g, '<br/>')}</span></div>`
+        : '';
+    const logoHtml = invoiceData.showLogo
+        ? '<img src="./logo.avif" alt="MCHARV TECHLABS" style="width: 70px; height: 70px; border-radius: 12px; box-shadow: 0 4px 16px rgba(30, 64, 175, 0.4); border: 2px solid #3b82f6; object-fit: cover;">'
         : '';
     
     const itemsHtml = invoiceData.items.map((item, index) => `
@@ -474,19 +1122,18 @@ function generateInvoice() {
                 }
             }
         </style>
-        <div class="invoice-document" style="margin: 0; padding: 10px 14px; background: white; border: 2px solid #1a365d; display: flex; flex-direction: column;">
+        <div class="invoice-document" style="margin: 0; padding: 10px 14px; background: white; border: 2px solid ${heroStyles.edge}; display: flex; flex-direction: column;">
         <!-- Professional Invoice Header with Logo Badge -->
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 4px solid #1a365d;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; padding: 8px 8px 12px; border-bottom: 4px solid ${heroStyles.edge}; background: ${heroStyles.headerBackground}; border-radius: 8px;">
             <div style="display: flex; align-items: center; gap: 15px;">
-                <!-- Company Logo -->
-                <img src="./logo.avif" alt="MCHARV TECHLABS" style="width: 70px; height: 70px; border-radius: 12px; box-shadow: 0 4px 16px rgba(30, 64, 175, 0.4); border: 2px solid #3b82f6; object-fit: cover;">
+                ${logoHtml}
                 <div>
-                    <div style="font-size: 24px; font-weight: 800; color: #1a365d; margin-bottom: 2px;" data-editable="companyName">${escapeHtml(invoiceData.companyName)}</div>
-                    <div style="font-size: 13px; color: #0f766e; font-weight: 600;" data-editable="custom:tagline">${invoiceText('tagline', '✓ Professional Services & Solutions')}</div>
+                    <div style="font-size: 24px; font-weight: 800; color: ${heroStyles.edge}; margin-bottom: 2px;" data-editable="${issuerNameField}">${escapeHtml(issuerName)}</div>
+                    <div style="font-size: 13px; color: #0f766e; font-weight: 600;" data-editable="custom:tagline">${invoiceText('tagline', isPersonal ? '✓ Independent Professional Services' : '✓ Professional Services & Solutions')}</div>
                 </div>
             </div>
             <div style="text-align: right;">
-                <div style="font-size: 42px; font-weight: 800; color: #1e40af; letter-spacing: 3px; text-shadow: 0 2px 4px rgba(0,0,0,0.1);" data-editable="custom:documentTitle">${invoiceText('documentTitle', 'INVOICE')}</div>
+                <div style="font-size: 42px; font-weight: 800; color: ${heroStyles.accent}; letter-spacing: 3px; text-shadow: 0 2px 4px rgba(0,0,0,0.1);" data-editable="custom:documentTitle">${invoiceText('documentTitle', 'INVOICE')}</div>
                 <div style="font-size: 11px; color: #475569; margin-top: 6px;">ID: <strong style="color: #1f2937; font-family: 'Courier New', monospace; letter-spacing: 1px;" data-editable="invoiceNumber">${escapeHtml(invoiceData.invoiceNumber)}</strong></div>
             </div>
         </div>
@@ -510,15 +1157,13 @@ function generateInvoice() {
         <!-- Company & Billing Information with Enhanced Colors -->
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 30px;">
             <div style="background: linear-gradient(135deg, #dbeafe 0%, #e0f2fe 100%); padding: 16px; border-left: 5px solid #0284c7; border-radius: 8px; border: 2px solid #0284c7;">
-                <div style="font-size: 12px; font-weight: 800; color: #0c4a6e; text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 12px;" data-editable="custom:fromHeading">${invoiceText('fromHeading', '📤 FROM (Service Provider)')}</div>
-                <div style="font-size: 14px; color: #0c4a6e; font-weight: 700; margin-bottom: 4px;" data-editable="companyName">${escapeHtml(invoiceData.companyName)}</div>
+                <div style="font-size: 12px; font-weight: 800; color: #0c4a6e; text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 12px;" data-editable="custom:fromHeading">${invoiceText('fromHeading', issuerCardHeading)}</div>
+                <div style="font-size: 14px; color: #0c4a6e; font-weight: 700; margin-bottom: 4px;" data-editable="${issuerNameField}">${escapeHtml(issuerName)}</div>
                 <div style="font-size: 12px; color: #164e63; margin-bottom: 8px; line-height: 1.6; font-weight: 500;" data-editable="companyAddress">${escapeHtml(invoiceData.companyAddress)}</div>
                 <div style="border-top: 1px solid #0284c7; padding-top: 8px; margin-top: 8px;">
                     <div style="font-size: 11px; color: #0c4a6e; margin-bottom: 3px;"><strong data-editable="custom:companyEmailLabel">${invoiceText('companyEmailLabel', '📧 Email:')}</strong> <span style="color: #164e63;" data-editable="companyEmail">${escapeHtml(invoiceData.companyEmail)}</span></div>
                     <div style="font-size: 11px; color: #0c4a6e; margin-bottom: 3px;"><strong data-editable="custom:companyPhoneLabel">${invoiceText('companyPhoneLabel', '📞 Phone:')}</strong> <span style="color: #164e63;" data-editable="companyPhone">${escapeHtml(invoiceData.companyPhone)}</span></div>
-                    <div style="font-size: 11px; color: #0c4a6e; margin-bottom: 3px;"><strong data-editable="custom:companyGSTLabel">${invoiceText('companyGSTLabel', '🏛️ GST IN:')}</strong> <span style="color: #164e63; font-family: 'Courier New', monospace;" data-editable="companyGST">${escapeHtml(invoiceData.companyGST)}</span></div>
-                    <div style="font-size: 11px; color: #0c4a6e; margin-bottom: 3px;"><strong data-editable="custom:companyPANLabel">${invoiceText('companyPANLabel', 'PAN:')}</strong> <span style="color: #164e63; font-family: 'Courier New', monospace;" data-editable="companyPAN">${escapeHtml(invoiceData.companyPAN)}</span></div>
-                    <div style="font-size: 11px; color: #0c4a6e;"><strong data-editable="custom:companyCINLabel">${invoiceText('companyCINLabel', 'CIN:')}</strong> <span style="color: #164e63; font-family: 'Courier New', monospace;" data-editable="companyCIN">${escapeHtml(invoiceData.companyCIN)}</span></div>
+                    ${issuerRegLine}
                 </div>
             </div>
             
@@ -627,7 +1272,7 @@ function generateInvoice() {
                 🌐 <a href="${safeUrl(invoiceData.website)}" style="color: #0284c7; text-decoration: none; font-weight: 700; cursor: pointer;" target="_blank" rel="noopener noreferrer">${escapeHtml(invoiceData.website)}</a>
             </div>
             <div style="font-size: 11px; color: #475569; margin-top: 12px;">
-                © ${new Date().getFullYear()} ${escapeHtml(invoiceData.companyName)}. All rights reserved.
+                © ${new Date().getFullYear()} ${escapeHtml(issuerName)}. All rights reserved.
             </div>
         </div>
 
@@ -885,9 +1530,12 @@ function getCleanInvoiceHTML() {
     const documentNode = container.querySelector('.invoice-document');
     if (documentNode) {
         documentNode.style.transform = 'none';
-        documentNode.style.width = '100%';
+        documentNode.style.width = '900px';
     }
-    return container.innerHTML;
+
+    // For email/PDF generation, return only the invoice document to avoid
+    // preview wrapper padding/height styles introducing blank page space.
+    return documentNode ? documentNode.outerHTML : container.innerHTML;
 }
 
 // Close modal when clicking outside of it
