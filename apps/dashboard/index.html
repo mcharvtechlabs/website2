@@ -898,6 +898,19 @@ body.perf-lite .application-preview{will-change:auto;}
 
 
 /* ── REVIEW SYSTEM ── */
+.review-submit-panel{margin-top:2.5rem;display:grid;grid-template-columns:minmax(220px,.72fr) minmax(420px,1.28fr);border:1px solid var(--border2);background:linear-gradient(135deg,rgba(20,40,72,.96),rgba(9,23,42,.96));box-shadow:0 24px 70px rgba(0,0,0,.22),inset 0 0 42px rgba(73,169,255,.025);}
+.review-auth-panel,.review-form-panel{padding:2rem;}
+.review-auth-panel{border-right:1px solid var(--border);display:flex;flex-direction:column;justify-content:center;}
+.review-auth-panel h3,.review-form-panel h3{font-family:'Barlow Condensed',sans-serif;font-size:1.25rem;font-weight:900;text-transform:uppercase;color:var(--white);margin-bottom:.65rem;}
+.review-auth-panel p{font-size:.82rem;line-height:1.65;color:var(--muted);margin-bottom:1.25rem;}
+.review-auth-actions{display:grid;gap:.65rem;}
+.review-auth-btn{width:100%;min-height:48px;border:1px solid var(--border2);background:rgba(6,13,26,.72);color:var(--white);padding:.75rem 1rem;display:flex;align-items:center;justify-content:center;gap:.75rem;font-family:'Barlow Condensed',sans-serif;font-size:.78rem;font-weight:800;letter-spacing:1.5px;text-transform:uppercase;text-decoration:none;cursor:pointer;transition:all .22s;}
+.review-auth-btn:hover{border-color:var(--gold);background:rgba(212,160,50,.08);box-shadow:0 10px 26px rgba(212,160,50,.08);transform:translateY(-1px);}
+.review-auth-google{border-left:3px solid #55a7ff}.review-auth-linkedin{border-left:3px solid #4b9bd8}.review-auth-unconfigured{opacity:.58;cursor:not-allowed!important;filter:saturate(.55)}.review-auth-unconfigured:hover{transform:none!important;border-color:var(--border2)!important;box-shadow:none!important}
+.review-auth-user{display:none;align-items:center;gap:.8rem;padding:.8rem;border:1px solid var(--border);background:rgba(6,13,26,.42);margin-bottom:1rem;}
+.review-auth-user.show{display:flex}.review-auth-avatar{width:46px;height:46px;border-radius:50%;object-fit:cover;border:1px solid var(--border2);background:var(--navy4);}
+.review-auth-name{font-family:'Barlow Condensed',sans-serif;font-size:.9rem;font-weight:800;text-transform:uppercase;color:var(--white);}.review-auth-meta{font-size:.72rem;color:var(--muted);margin-top:2px;}
+.review-form-panel form{display:grid;gap:.9rem}.review-form-row{display:grid;grid-template-columns:1fr 1fr;gap:.75rem}.review-form-panel textarea{min-height:110px}.review-form-panel .star-select{margin:0}.review-submit-status{display:none;padding:.8rem;border:1px solid var(--border2);background:rgba(212,160,50,.08);color:var(--gold);font-size:.78rem;line-height:1.5}.review-submit-status.show{display:block}
 #reviews-section{background:var(--navy);}
 .review-form-wrap{
   margin-top:3rem;background:var(--navy3);border:1px solid var(--border);padding:2.5rem;
@@ -920,7 +933,7 @@ body.perf-lite .application-preview{will-change:auto;}
 .rv-meta{font-size:.72rem;color:var(--muted);}
 .review-success{display:none;margin-top:1rem;padding:.85rem 1.2rem;border:1px solid var(--gold);background:rgba(212,160,50,.08);font-size:.85rem;color:var(--gold);font-family:'Barlow Condensed',sans-serif;letter-spacing:1px;}
 .review-success.show{display:block;}
-@media(max-width:900px){.review-grid{grid-template-columns:1fr;}}
+@media(max-width:900px){.review-grid{grid-template-columns:1fr;}.review-submit-panel{grid-template-columns:1fr}.review-auth-panel{border-right:none;border-bottom:1px solid var(--border)}}
 
 /* ── WHATSAPP FLOAT ── */
 .wa-float {
@@ -1749,6 +1762,42 @@ body.perf-lite .application-preview{will-change:auto;}
       <h2 class="stitle">What Our <span class="gd">Clients Say</span></h2>
       <p class="ssub">Consistently rated 5 stars for quality, responsiveness and results that matter.</p>
     </div>
+    <div class="review-submit-panel fi d1" id="review-submit-panel">
+      <aside class="review-auth-panel">
+        <h3>Verified Review</h3>
+        <p>Sign in with a trusted profile to add your experience. Reviews are checked before publishing.</p>
+        <div class="review-auth-actions" id="review-auth-actions">
+          <a class="review-auth-btn review-auth-google" href="/auth/google">Continue with Gmail / Google</a>
+          <a class="review-auth-btn review-auth-linkedin" href="/auth/linkedin">Continue with LinkedIn</a>
+        </div>
+        <div class="review-auth-user" id="review-auth-user">
+          <img class="review-auth-avatar" id="review-auth-avatar" alt=""/>
+          <div><div class="review-auth-name" id="review-auth-name"></div><div class="review-auth-meta" id="review-auth-meta"></div></div>
+        </div>
+      </aside>
+      <div class="review-form-panel">
+        <h3>Share Your Experience</h3>
+        <form id="public-review-form">
+          <div class="review-form-row">
+            <div class="fg"><label for="review-designation">Designation / Role *</label><input id="review-designation" maxlength="100" required placeholder="e.g. Technical Director"/></div>
+            <div class="fg"><label for="review-location">Location *</label><input id="review-location" maxlength="100" required placeholder="e.g. London, UK"/></div>
+          </div>
+          <div class="fg">
+            <label>Rating *</label>
+            <div class="star-select">
+              <input type="radio" name="review-rating" id="rv5" value="5" required/><label for="rv5">★</label>
+              <input type="radio" name="review-rating" id="rv4" value="4"/><label for="rv4">★</label>
+              <input type="radio" name="review-rating" id="rv3" value="3"/><label for="rv3">★</label>
+              <input type="radio" name="review-rating" id="rv2" value="2"/><label for="rv2">★</label>
+              <input type="radio" name="review-rating" id="rv1" value="1"/><label for="rv1">★</label>
+            </div>
+          </div>
+          <div class="fg"><label for="review-text">Your Review *</label><textarea id="review-text" minlength="20" maxlength="1000" required placeholder="Tell us about your experience..."></textarea></div>
+          <button class="sbtn" id="review-submit-btn" type="submit" disabled>Sign in to Submit</button>
+          <div class="review-submit-status" id="review-submit-status" role="status" aria-live="polite"></div>
+        </form>
+      </div>
+    </div>
     <div class="tss-track-wrap" id="tss-track-wrap">
       <div class="tss-track" id="tss-track">
         <!-- Cards injected by JS -->
@@ -2026,11 +2075,24 @@ function buildDirectorsCarousel(){
 /* ══════════════════════════════════════════
    TESTIMONIALS CAROUSEL
 ══════════════════════════════════════════ */
-function buildTestimonialsCarousel(){
-  const reviews=getState('mh_reviews',[]).filter(r=>r.status==='approved');
+async function buildTestimonialsCarousel(){
+  const testimonialsSection=document.getElementById('testimonials');
+  if(testimonialsSection) testimonialsSection.style.display='';
+  let reviews=getState('mh_reviews',[]).filter(r=>r.status==='approved');
+  try{
+    const response=await fetch('/api/reviews',{cache:'no-store'});
+    if(response.ok){
+      const serverReviews=await response.json();
+      reviews=[...reviews,...serverReviews.map(r=>({name:r.name,company:r.designation?(r.location?`${r.designation} · ${r.location}`:r.designation):(r.location||''),rating:r.rating,text:r.reviewText||r.text||''}))];
+    }
+  }catch{}
   const track=document.getElementById('tss-track');
   if(!track)return;
-  if(!reviews.length){document.getElementById('testimonials').style.display='none';return;}
+  if(!reviews.length){
+    const track=document.getElementById('tss-track');
+    if(track) track.innerHTML='';
+    return;
+  }
   // Duplicate for seamless loop
   const all=[...reviews,...reviews,...reviews,...reviews];
   track.innerHTML=all.map(r=>{
@@ -2744,6 +2806,73 @@ document.addEventListener('keydown', e => {
     else trapModalFocus(e, document.getElementById('app-modal'));
   }
 });
+
+/* ── PUBLIC REVIEWS ── */
+let reviewAuthUser=null;
+async function refreshReviewAuth(){
+  try{
+    const providersResponse=await fetch('/api/auth/providers',{cache:'no-store'});
+    if(providersResponse.ok){
+      const providers=await providersResponse.json();
+      const google=document.querySelector('.review-auth-google');
+      const linkedin=document.querySelector('.review-auth-linkedin');
+      if(google) google.style.display=providers.google?'flex':'none';
+      if(linkedin){
+        linkedin.style.display='flex';
+        linkedin.classList.toggle('review-auth-unconfigured',!providers.linkedin);
+        linkedin.setAttribute('aria-disabled',String(!providers.linkedin));
+        linkedin.removeAttribute('href');
+        if(!providers.linkedin){linkedin.title='LinkedIn sign-in is not configured yet';linkedin.textContent='LinkedIn - Coming soon';}
+      }
+    }
+    const response=await fetch('/api/auth/user',{cache:'no-store'});
+    const data=await response.json();
+    reviewAuthUser=data.authenticated?data.user:null;
+    const actions=document.getElementById('review-auth-actions');
+    const profile=document.getElementById('review-auth-user');
+    const submit=document.getElementById('review-submit-btn');
+    if(reviewAuthUser){
+      if(actions)actions.style.display='none';
+      if(profile){
+        profile.classList.add('show');
+        const avatar=document.getElementById('review-auth-avatar');
+        if(avatar){
+          if(reviewAuthUser.picture){avatar.src=reviewAuthUser.picture;avatar.style.display='block';}
+          else avatar.style.display='none';
+        }
+        document.getElementById('review-auth-name').textContent=reviewAuthUser.name||'Verified member';
+        document.getElementById('review-auth-meta').textContent=`Verified by ${reviewAuthUser.provider==='google'?'Google':'LinkedIn'}${reviewAuthUser.email?' · '+reviewAuthUser.email:''}`;
+      }
+      if(submit){submit.disabled=false;submit.textContent='Submit for Approval';}
+    }else{
+      if(actions)actions.style.display='grid';
+      if(profile)profile.classList.remove('show');
+      if(submit){submit.disabled=true;submit.textContent='Sign in to Submit';}
+    }
+  }catch{}
+}
+
+const publicReviewForm=document.getElementById('public-review-form');
+publicReviewForm?.addEventListener('submit',async event=>{
+  event.preventDefault();
+  if(!reviewAuthUser){return refreshReviewAuth();}
+  const submit=document.getElementById('review-submit-btn');
+  const status=document.getElementById('review-submit-status');
+  const rating=document.querySelector('input[name="review-rating"]:checked')?.value;
+  submit.disabled=true;submit.textContent='Submitting...';
+  if(status){status.className='review-submit-status show';status.textContent='Submitting your review…';}
+  try{
+    const response=await fetch('/api/reviews/submit-oauth',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({designation:document.getElementById('review-designation').value.trim(),location:document.getElementById('review-location').value.trim(),rating,reviewText:document.getElementById('review-text').value.trim()})});
+    const data=await response.json();
+    if(!response.ok||!data.success)throw new Error(data.error||'Could not submit review');
+    publicReviewForm.reset();
+    if(status)status.textContent='Thank you. Your review is pending approval before it appears on the website.';
+  }catch(error){
+    submit.disabled=false;submit.textContent='Submit for Approval';
+    if(status)status.textContent=error.message||'Could not submit review';
+  }
+});
+refreshReviewAuth();
 
 /* ── CONTACT FORM ── */
 async function submitForm(event) {

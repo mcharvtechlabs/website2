@@ -17,7 +17,9 @@ if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
       {
         clientID: process.env.GOOGLE_CLIENT_ID,
         clientSecret: process.env.GOOGLE_CLIENT_SECRET,
-        callbackURL: process.env.GOOGLE_CALLBACK_URL || 'http://localhost:3000/auth/google/callback'
+        callbackURL: process.env.GOOGLE_CALLBACK_URL || (process.env.NODE_ENV === 'production'
+          ? 'https://mcharvtechlabs.com/auth/google/callback'
+          : 'http://localhost:3000/auth/google/callback')
       },
       (accessToken, refreshToken, profile, done) => {
         const user = {

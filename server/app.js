@@ -16,6 +16,22 @@ import { httpProxy } from './proxyUtils.js';
 import nodemailer from 'nodemailer';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
+import { createRequire } from 'module';
+import expressSession from 'express-session';
+import passport from './oauth.js';
+import {
+  getPublicReviews,
+  submitReview,
+  submitOAuthReview,
+  getAdminReviews,
+  createInvite,
+  approveReview,
+  rejectReview,
+  updateReview,
+  deleteReview,
+  revokeInvite,
+  validateInvite
+} from './reviewManager.js';
 
 // Load environment variables
 dotenv.config();
@@ -86,8 +102,106 @@ app.use(cors({
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
+app.use(expressSession({
+  secret: process.env.SESSION_SECRET || 'mcharv-local-review-session',
+  resave: false,
+  saveUninitialized: false,
+  cookie: {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: NODE_ENV === 'production',
+    maxAge: 24 * 60 * 60 * 1000
+  }
+}));
+app.use(passport.initialize());
+app.use(passport.session());
+
 // Static files
 app.use(express.static(join(rootDir, 'public')));
+
+// Embedded invoice API (single-process Hostinger deployment)
+process.env.INVOICE_EMBEDDED = 'true';
+const require = createRequire(import.meta.url);
+const invoiceApp = require(join(rootDir, 'apps/invoice-generator/backend/server.js'));
+app.use((req, res, next) => {
+  if (req.path.startsWith('/api/')) return invoiceApp(req, res, next);
+  next();
+});
+
+// ========== REVIEW AUTHENTICATION & ROUTES ==========
+app.get('/auth/google', (req, res, next) => {
+  if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
+    return res.status(503).send('Google review login is not configured.');
+  }
+  passport.authenticate('google', { scope: ['profile', 'email'], prompt: 'select_account' })(req, res, next);
+});
+app.get('/auth/google/callback', passport.authenticate('google', { failureRedirect: '/#testimonials' }), (req, res) => {
+  res.redirect('/#testimonials');
+});
+
+app.get('/auth/linkedin', (req, res, next) => {
+  if (!process.env.LINKEDIN_CLIENT_ID || !process.env.LINKEDIN_CLIENT_SECRET) {
+    return res.status(503).send('LinkedIn review login is not configured.');
+  }
+  passport.authenticate('linkedin', { state: crypto.randomBytes(16).toString('hex') })(req, res, next);
+});
+app.get('/auth/linkedin/callback', passport.authenticate('linkedin', { failureRedirect: '/#testimonials' }), (req, res) => {
+  res.redirect('/#testimonials');
+});
+
+app.get('/api/auth/providers', (req, res) => {
+  res.json({
+    google: !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
+    linkedin: !!(process.env.LINKEDIN_CLIENT_ID && process.env.LINKEDIN_CLIENT_SECRET)
+  });
+});
+app.get('/api/auth/user', (req, res) => {
+  res.json({ authenticated: !!req.user, user: req.user || null });
+});
+app.post('/api/auth/logout', (req, res, next) => {
+  req.logout(error => {
+    if (error) return next(error);
+    req.session.destroy(() => res.json({ success: true }));
+  });
+});
+
+app.get('/api/reviews', getPublicReviews);
+app.post('/api/reviews/submit-oauth', submitOAuthReview);
+app.get('/api/reviews/invite/:token', validateInvite);
+app.post('/api/reviews/submit', submitReview);
+
+app.get('/api/admin/reviews', (req, res, next) => {
+  if (!verifyAdminSession(req)) return res.status(401).json({ error: 'Admin authentication required' });
+  next();
+}, getAdminReviews);
+app.post('/api/admin/reviews/invite', (req, res, next) => {
+  if (!verifyAdminSession(req)) return res.status(401).json({ error: 'Admin authentication required' });
+  next();
+}, createInvite);
+app.post('/api/admin/reviews/approve', (req, res, next) => {
+  if (!verifyAdminSession(req)) return res.status(401).json({ error: 'Admin authentication required' });
+  next();
+}, approveReview);
+app.post('/api/admin/reviews/reject', (req, res, next) => {
+  if (!verifyAdminSession(req)) return res.status(401).json({ error: 'Admin authentication required' });
+  next();
+}, rejectReview);
+app.post('/api/admin/reviews/update', (req, res, next) => {
+  if (!verifyAdminSession(req)) return res.status(401).json({ error: 'Admin authentication required' });
+  next();
+}, updateReview);
+app.post('/api/admin/reviews/delete', (req, res, next) => {
+  if (!verifyAdminSession(req)) return res.status(401).json({ error: 'Admin authentication required' });
+  next();
+}, deleteReview);
+app.post('/api/admin/reviews/revoke', (req, res, next) => {
+  if (!verifyAdminSession(req)) return res.status(401).json({ error: 'Admin authentication required' });
+  next();
+}, revokeInvite);
+
+app.get('/review/:token', (req, res) => {
+  res.sendFile(join(rootDir, 'apps/dashboard/review-form.html'));
+});
 
 // ========== ROUTES ==========
 

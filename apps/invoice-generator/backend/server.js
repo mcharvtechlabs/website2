@@ -484,11 +484,11 @@ app.get('/', (req, res) => {
   });
 });
 
-// Start Server
+// Start Server only when run as a standalone process
 const PORT = process.env.INVOICE_PORT || 3001;
 const HOST = process.env.HOST || '0.0.0.0';
 
-app.listen(PORT, HOST, () => {
+if (process.env.INVOICE_EMBEDDED !== 'true') app.listen(PORT, HOST, () => {
   console.log(`
 ╔════════════════════════════════════════╗
 ║   Invoice Generator Server Running     ║
@@ -498,6 +498,8 @@ app.listen(PORT, HOST, () => {
 ╚════════════════════════════════════════╝
   `);
 });
+
+module.exports = app;
 
 function isEmailConfigured() {
   const hasEmailConfig = !!(process.env.EMAIL_USER && process.env.EMAIL_PASSWORD);
