@@ -221,9 +221,9 @@ app.post('/api/contact', contactLimiter, async (req, res) => {
   }
 });
 
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'mcharv2025';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
 const ADMIN_PASSWORD_HASH = process.env.ADMIN_PASSWORD_HASH;
-const ADMIN_SESSION_SECRET = process.env.ADMIN_SESSION_SECRET || process.env.SESSION_SECRET || ADMIN_PASSWORD;
+const ADMIN_SESSION_SECRET = process.env.ADMIN_SESSION_SECRET || process.env.SESSION_SECRET || ADMIN_PASSWORD || 'mcharv-session-fallback';
 const ADMIN_COOKIE = 'mh_admin_session';
 
 function signAdminSession() {
@@ -250,9 +250,11 @@ function verifyAdminSession(req) {
 
 app.post('/api/admin/login', (req, res) => {
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
-  const passwordMatches = ADMIN_PASSWORD_HASH
-    ? bcrypt.compareSync(password, ADMIN_PASSWORD_HASH)
-    : password === ADMIN_PASSWORD;
+  const passwordMatches = ADMIN_PASSWORD
+    ? password === ADMIN_PASSWORD
+    : ADMIN_PASSWORD_HASH
+      ? bcrypt.compareSync(password, ADMIN_PASSWORD_HASH)
+      : false;
   if (!passwordMatches) {
     return res.status(401).json({ success: false, message: 'Invalid password' });
   }
