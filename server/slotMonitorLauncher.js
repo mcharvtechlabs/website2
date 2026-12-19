@@ -71,7 +71,10 @@ export function startSlotMonitor({ rootDir, port }) {
     env.MONITOR_MODE = 'server';
     env.SESSION_FILE = join(dataDir, 'slot-booking-session.json');
     env.TZ = (process.env.SLOT_MONITOR_TZ || '').trim() || 'Europe/London';
-    env.PORTAL_URL = `http://127.0.0.1:${port}`;
+    // The app may sit behind Hostinger's front end and not be reachable on its port from inside,
+    // so the monitor also gets the public address and switches to it if the local one fails
+    const publicUrl = publicSiteUrl();
+    env.PORTAL_URL = [`http://127.0.0.1:${port}`, publicUrl].filter(Boolean).join(',');
   } else {
     // The monitor reads its own .env; don't hand it the website's values (SMTP settings etc.)
     try {
@@ -86,7 +89,8 @@ export function startSlotMonitor({ rootDir, port }) {
   let stopping = false;
   let delay = 5000;
   let waitingLogged = false;
-  const recent = []; // last lines the monitor printed, shown on the admin page if it stops
+  const recent = []; // last lines the monitor printed, shown on the admin page
+  let lastProgress = 0;
 
   const pipe = (stream, out) => {
     let buf = '';
@@ -99,6 +103,11 @@ export function startSlotMonitor({ rootDir, port }) {
         out.write(`[slot-monitor] ${line}\n`);
         recent.push(line.slice(0, 300));
         if (recent.length > 15) recent.shift();
+        // While running, refresh the admin page's status box with the latest output (at most every 20s)
+        if (child && Date.now() - lastProgress > 20000) {
+          lastProgress = Date.now();
+          reportLauncher(dataDir, { state: 'running', mode: serverMode ? 'server' : 'pc', message: `Running in ${serverMode ? 'server' : 'PC'} mode; latest output below`, output: recent.slice() });
+        }
       }
     });
   };
@@ -147,6 +156,15 @@ export function startSlotMonitor({ rootDir, port }) {
 
   // Give the server a moment to accept the monitor's first report
   setTimeout(launch, 2000).unref();
+}
+
+/** The site's public address: SLOT_MONITOR_PORTAL_URL, DOMAIN, or the first https CORS_ORIGIN. */
+function publicSiteUrl() {
+  const explicit = (process.env.SLOT_MONITOR_PORTAL_URL || '').trim();
+  if (explicit) return explicit;
+  const domain = (process.env.DOMAIN || '').trim();
+  if (domain && !/localhost|127\.0\.0\.1/.test(domain)) return /^https?:\/\//.test(domain) ? domain : `https://${domain}`;
+  return (process.env.CORS_ORIGIN || '').split(',').map((o) => o.trim()).find((o) => /^https:\/\//.test(o)) || '';
 }
 
 /** Host name of another monitor that reported in the last 90 seconds, or null. */

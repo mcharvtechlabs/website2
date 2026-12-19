@@ -168,12 +168,18 @@ const configSnapshot = () => ({
   bookUrl: cfg.bookUrl, changeUrl: cfg.changeUrl, repeatAlerts: cfg.repeatAlerts, alertOnStart: cfg.alertOnStart,
 });
 
+// PORTAL_URL may list several addresses (comma separated); on failure the next one is tried
+let portalIndex = 0;
+const portalUrls = () => cfg.portalUrl.split(',').map((u) => u.trim()).filter(Boolean);
+const currentPortal = () => { const l = portalUrls(); return l[portalIndex % l.length]; };
+
 async function doHeartbeat() {
   if (!cfg.portalUrl || !cfg.portalToken) return;
+  const portal = currentPortal();
   const logs = pendingLogs.splice(0);
   const alerts = pendingAlerts.splice(0);
   try {
-    const res = await fetch(new URL('/api/slot-booking/agent/report', cfg.portalUrl), {
+    const res = await fetch(new URL('/api/slot-booking/agent/report', portal), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.portalToken}` },
       body: JSON.stringify({ status: agent, logs, alerts, config: remote ? undefined : configSnapshot() }),
@@ -181,7 +187,7 @@ async function doHeartbeat() {
     });
     if (!res.ok) throw new Error(`HTTP ${res.status} ${(await res.text()).slice(0, 150)}`);
     const out = await res.json();
-    if (portalFailing) { portalFailing = false; log('Connected to the website admin panel again'); }
+    if (portalFailing) { portalFailing = false; log(`Connected to the website admin panel (${portal})`); }
 
     const before = JSON.stringify(remote);
     if (out.settings) {
@@ -201,7 +207,12 @@ async function doHeartbeat() {
   } catch (e) {
     pendingLogs.unshift(...logs);
     pendingAlerts.unshift(...alerts);
-    if (!portalFailing) { portalFailing = true; log(`Could not reach the website admin panel: ${e.message}`); }
+    if (!portalFailing) { portalFailing = true; log(`Could not reach the website admin panel at ${portal}: ${e.cause?.code || e.cause?.errors?.[0]?.code || e.cause?.message || e.message}`); }
+    if (portalUrls().length > 1) {
+      portalIndex++;
+      log(`Trying the admin panel at ${currentPortal()} next`);
+      portalFailing = false; // log each address's result once per switch
+    }
   }
 }
 /** Report to the admin panel (queued, so reports never overlap). */
@@ -588,14 +599,14 @@ async function exportSession() {
   } finally {
     await context.close();
   }
-  const res = await fetch(new URL('/api/slot-booking/agent/session', cfg.portalUrl), {
+  const res = await fetch(new URL('/api/slot-booking/agent/session', portalUrls()[0]), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.portalToken}` },
     body: JSON.stringify({ storageState: state, host: os.hostname() }),
     signal: AbortSignal.timeout(30000),
   });
   if (!res.ok) throw new Error(`Upload failed: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
-  log(`Testi sign-in uploaded to ${cfg.portalUrl} (${state.cookies.length} ${new URL(cfg.appointmentsUrl).hostname} cookies; Google sign-in not included). The server monitor will use it from its next check.`);
+  log(`Testi sign-in uploaded to ${portalUrls()[0]} (${state.cookies.length} ${new URL(cfg.appointmentsUrl).hostname} cookies; Google sign-in not included). The server monitor will use it from its next check.`);
 }
 
 // ---------- quiet hours ----------
