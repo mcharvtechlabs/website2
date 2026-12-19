@@ -1,0 +1,7 @@
+node_modules/
+.env
+state.json
+screenshots/
+chrome-profile/
+portal-settings.json
+.testers-dynamic/

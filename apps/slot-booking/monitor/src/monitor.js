@@ -1,0 +1,595 @@
+#!/usr/bin/env node
+/**
+ * Testi appointment monitor
+ *
+ * You sign in once yourself (Google) in a real Chrome window that uses a
+ * dedicated profile folder. The monitor reuses that signed-in profile to check
+ * for test slots on a schedule and emails you when new ones appear.
+ * When the session expires it emails you and opens the login window again.
+ *
+ * Commands:
+ *   npm run login        open Chrome to sign in (close the window when done)
+ *   npm start            keep checking
+ *   npm run once         a single check
+ *   npm run debug        a single check with the browser visible
+ *   npm run test-email   send a test email
+ */
+require('dotenv').config();
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const { spawn } = require('child_process');
+const { chromium } = require('playwright');
+const nodemailer = require('nodemailer');
+
+const args = new Set(process.argv.slice(2));
+const ROOT = path.join(__dirname, '..');
+const STATE_FILE = path.join(ROOT, 'state.json');
+const SHOT_DIR = path.join(ROOT, 'screenshots');
+const REMOTE_FILE = path.join(ROOT, 'portal-settings.json'); // last settings received from the admin panel
+
+// Matches a slot line such as "Monday 17 May 2027 8:00am"
+const DEFAULT_PATTERN = String.raw`^(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day\s+\d{1,2}\s+[A-Za-z]+\s+\d{4}\s+\d{1,2}:\d{2}\s*(am|pm)$`;
+
+const env = (k, d = '') => (process.env[k] || '').trim() || d; // blank in .env = use the default
+const bool = (k, d) => env(k, d).toLowerCase() === 'true';
+// Settings from the website admin panel (SLOT BOOKING); they override .env when PORTAL_URL is set
+let remote = (() => { try { return JSON.parse(fs.readFileSync(REMOTE_FILE, 'utf8')); } catch { return null; } })();
+
+// Re-read .env before every check, so edits apply without a restart
+function loadConfig() {
+  require('dotenv').config({ override: true, quiet: true });
+  return applyRemote({
+  loginUrl: env('LOGIN_URL', 'https://testi.app/login'),
+  appointmentsUrl: env('APPOINTMENTS_URL', 'https://testi.app/app'),
+  profileDir: path.resolve(ROOT, env('CHROME_PROFILE_DIR', 'chrome-profile')),
+  chromePath: env('CHROME_PATH'),
+  headless: bool('HEADLESS', 'true') && !args.has('--headed'),
+  loginMarker: env('LOGIN_PAGE_TEXT', 'Send code'),
+  apptPattern: env('APPOINTMENT_TEXT_PATTERN', DEFAULT_PATTERN),
+  apptSel: env('APPOINTMENT_SELECTOR'),
+  noApptText: env('NO_APPOINTMENTS_TEXT'),
+  intervalMin: Math.max(1, Number(env('CHECK_INTERVAL_MINUTES', '5')) || 5),
+  repeatAlerts: bool('REPEAT_ALERTS', 'false'),
+  alertOnStart: bool('ALERT_ON_START', 'true'),
+  quietStart: env('QUIET_START', '23:58'), // no checks from this time...
+  quietEnd: env('QUIET_END', '06:00'),     // ...until this time (local time, 24h)
+  autoOpenLogin: bool('AUTO_OPEN_LOGIN', 'true'),
+  smtp: {
+    host: env('SMTP_HOST'),
+    port: Number(env('SMTP_PORT', '465')),
+    secure: bool('SMTP_SECURE', 'true'),
+    auth: { user: env('SMTP_USER'), pass: env('SMTP_PASS') },
+  },
+  from: env('EMAIL_FROM') || env('SMTP_USER'),
+  to: env('EMAIL_TO'),
+  adminTo: env('ADMIN_EMAIL') || env('EMAIL_TO'), // sign-in / failure notices
+  brand: env('COMPANY_NAME', 'Mcharv Techlabs Private Limited'),
+  brandShort: env('COMPANY_SHORT_NAME', 'Mcharv Techlabs'),
+  bookUrl: env('BOOK_URL', 'https://driverpracticaltest.dvsa.gov.uk/application'),
+  changeUrl: env('CHANGE_URL', 'https://driverpracticaltest.dvsa.gov.uk/login'),
+  portalUrl: env('PORTAL_URL'),
+  portalToken: env('SLOT_AGENT_TOKEN'),
+  paused: false,
+  });
+}
+
+function applyRemote(c) {
+  const r = remote;
+  if (!r || !c.portalUrl) return c;
+  if (Number(r.intervalMin) >= 1) c.intervalMin = Number(r.intervalMin);
+  if (typeof r.quietStart === 'string') c.quietStart = r.quietStart;
+  if (typeof r.quietEnd === 'string') c.quietEnd = r.quietEnd;
+  if (r.emailTo) c.to = r.emailTo;
+  if (r.adminEmail) c.adminTo = r.adminEmail;
+  else if (r.emailTo && !env('ADMIN_EMAIL')) c.adminTo = r.emailTo;
+  if (r.companyName) c.brand = r.companyName;
+  if (r.companyShortName) c.brandShort = r.companyShortName;
+  if (r.bookUrl) c.bookUrl = r.bookUrl;
+  if (r.changeUrl) c.changeUrl = r.changeUrl;
+  if (typeof r.repeatAlerts === 'boolean') c.repeatAlerts = r.repeatAlerts;
+  if (typeof r.alertOnStart === 'boolean') c.alertOnStart = r.alertOnStart;
+  c.paused = !!r.paused;
+  return c;
+}
+let cfg = loadConfig();
+
+const pendingLogs = []; // sent to the admin panel with the next report
+const log = (...m) => {
+  const t = new Date().toLocaleString();
+  const msg = m.map((x) => (typeof x === 'string' ? x : String(x))).join(' ');
+  console.log(`[${t}]`, msg);
+  pendingLogs.push({ t, m: msg });
+  if (pendingLogs.length > 500) pendingLogs.splice(0, pendingLogs.length - 500);
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function validate() {
+  const missing = [];
+  for (const [k, v] of [['SMTP_HOST', cfg.smtp.host], ['SMTP_USER', cfg.smtp.auth.user],
+    ['SMTP_PASS', cfg.smtp.auth.pass], ['EMAIL_TO', cfg.to]]) if (!v) missing.push(k);
+  if (missing.length) {
+    console.error('Missing settings in .env: ' + missing.join(', '));
+    process.exit(1);
+  }
+}
+
+// ---------- state ----------
+const loadState = () => { try { return JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')); } catch { return {}; } };
+const saveState = (s) => fs.writeFileSync(STATE_FILE, JSON.stringify(s, null, 2));
+
+// ---------- website admin panel (SLOT BOOKING) ----------
+const agent = {
+  state: 'starting', nextCheckAt: null, slots: [], lastStatus: null, lastCheck: null,
+  consecutiveErrors: 0, startedAt: new Date().toISOString(), host: os.hostname(),
+};
+const pendingAlerts = [];
+let wake = null;               // resolves the current wait early
+let checkNowRequested = false;
+let portalFailing = false;
+let hbChain = Promise.resolve();
+
+function setState(state, nextAt = null) {
+  agent.state = state;
+  agent.nextCheckAt = nextAt ? new Date(nextAt).toISOString() : null;
+}
+
+/** Interruptible wait: ends early when the admin panel sends a command or new settings. */
+function waitFor(ms) {
+  return new Promise((resolve) => {
+    const done = () => { clearTimeout(timer); if (wake === done) wake = null; resolve(); };
+    const timer = setTimeout(done, Math.max(0, Math.min(ms, 2 ** 31 - 1)));
+    wake = done;
+  });
+}
+
+const configSnapshot = () => ({
+  intervalMin: cfg.intervalMin, quietStart: cfg.quietStart, quietEnd: cfg.quietEnd,
+  emailTo: cfg.to, adminEmail: env('ADMIN_EMAIL'), companyName: cfg.brand, companyShortName: cfg.brandShort,
+  bookUrl: cfg.bookUrl, changeUrl: cfg.changeUrl, repeatAlerts: cfg.repeatAlerts, alertOnStart: cfg.alertOnStart,
+});
+
+async function doHeartbeat() {
+  if (!cfg.portalUrl || !cfg.portalToken) return;
+  const logs = pendingLogs.splice(0);
+  const alerts = pendingAlerts.splice(0);
+  try {
+    const res = await fetch(new URL('/api/slot-booking/agent/report', cfg.portalUrl), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.portalToken}` },
+      body: JSON.stringify({ status: agent, logs, alerts, config: remote ? undefined : configSnapshot() }),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status} ${(await res.text()).slice(0, 150)}`);
+    const out = await res.json();
+    if (portalFailing) { portalFailing = false; log('Connected to the website admin panel again'); }
+
+    const before = JSON.stringify(remote);
+    if (out.settings) {
+      remote = out.settings;
+      fs.writeFileSync(REMOTE_FILE, JSON.stringify(remote, null, 2));
+    }
+    if (JSON.stringify(remote) !== before) {
+      cfg = loadConfig();
+      log(before === 'null' ? 'Connected to the website admin panel' : 'Settings updated from the admin panel');
+      if (wake) wake();
+    }
+    if (out.commands?.checkNow) {
+      checkNowRequested = true;
+      log('Check requested from the admin panel');
+      if (wake) wake();
+    }
+  } catch (e) {
+    pendingLogs.unshift(...logs);
+    pendingAlerts.unshift(...alerts);
+    if (!portalFailing) { portalFailing = true; log(`Could not reach the website admin panel: ${e.message}`); }
+  }
+}
+/** Report to the admin panel (queued, so reports never overlap). */
+const heartbeat = () => (hbChain = hbChain.then(doHeartbeat, doHeartbeat));
+
+// ---------- email ----------
+const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+async function sendEmail(subject, text, { attachments = [], html, to = cfg.to } = {}) {
+  html = html || `<pre style="font-family:inherit;white-space:pre-wrap">${esc(text)}</pre>`;
+  await nodemailer.createTransport(cfg.smtp)
+    .sendMail({ from: cfg.from, to, subject, text, html, attachments });
+  log(`Email sent to ${to}: ${subject}`);
+}
+
+// ---------- branded alert (email body + attached image) ----------
+const splitSlot = (x) => {
+  const i = x.indexOf(': ');
+  return i > 0 ? { centre: x.slice(0, i), when: x.slice(i + 2) } : { centre: '', when: x };
+};
+
+/** Branded card listing the slots. Used both in the email and for the attached PNG. */
+function slotCardHtml(slots, seen) {
+  const rows = slots.map((x) => {
+    const { centre, when } = splitSlot(x);
+    const isNew = !seen.has(x);
+    return `<tr>
+      <td style="padding:14px 16px;border-bottom:1px solid #e6e9f0;font-size:15px;color:#1b2540">${esc(when)}</td>
+      <td style="padding:14px 16px;border-bottom:1px solid #e6e9f0;font-size:14px;color:#55607a">${esc(centre)}</td>
+      <td style="padding:14px 16px;border-bottom:1px solid #e6e9f0;text-align:right">${isNew
+        ? '<span style="background:#e7f6ec;color:#127a3a;font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px">NEW</span>' : ''}</td>
+    </tr>`;
+  }).join('');
+  const btn = (href, label, primary) => `<a href="${esc(href)}" style="display:inline-block;margin:0 8px 8px 0;padding:12px 20px;border-radius:8px;font-size:14px;font-weight:700;text-decoration:none;${primary
+    ? 'background:#0b3d91;color:#ffffff' : 'background:#ffffff;color:#0b3d91;border:1px solid #0b3d91'}">${label}</a>`;
+  return `<div style="max-width:640px;margin:0 auto;font-family:Segoe UI,Helvetica,Arial,sans-serif;background:#ffffff;border:1px solid #e6e9f0;border-radius:12px;overflow:hidden">
+  <div style="background:#0b3d91;padding:22px 24px;color:#ffffff">
+    <div style="font-size:22px;font-weight:800;letter-spacing:.3px">${esc(cfg.brandShort)}</div>
+    <div style="font-size:13px;opacity:.85;margin-top:2px">${esc(cfg.brand)}</div>
+  </div>
+  <div style="padding:22px 24px 8px">
+    <div style="font-size:20px;font-weight:700;color:#1b2540">Driving test slots available</div>
+    <div style="font-size:13px;color:#55607a;margin-top:4px">Found ${esc(new Date().toLocaleString('en-GB', { dateStyle: 'full', timeStyle: 'short' }))}</div>
+  </div>
+  <table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;margin-top:8px">
+    <tr style="background:#f5f7fb"><th align="left" style="padding:10px 16px;font-size:12px;color:#55607a;text-transform:uppercase;letter-spacing:.5px">Date &amp; time</th>
+    <th align="left" style="padding:10px 16px;font-size:12px;color:#55607a;text-transform:uppercase;letter-spacing:.5px">Test centre</th><th></th></tr>
+    ${rows}
+  </table>
+  <div style="padding:20px 24px 12px">
+    ${btn(cfg.bookUrl, 'Open Site to book appointment', true)}${btn(cfg.changeUrl, 'Change your slot', false)}
+  </div>
+  <div style="padding:12px 24px 20px;font-size:12px;color:#8a93a8;border-top:1px solid #e6e9f0">
+    Slots can be taken quickly; book as soon as you can.<br>&copy; ${new Date().getFullYear()} ${esc(cfg.brand)}
+  </div>
+</div>`;
+}
+
+/** Renders the branded card to a PNG for attaching. */
+async function renderSlotCard(slots, seen) {
+  fs.mkdirSync(SHOT_DIR, { recursive: true });
+  const file = path.join(SHOT_DIR, `mcharv-slots-${Date.now()}.png`);
+  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 720, height: 400 }, deviceScaleFactor: 2 });
+    await page.setContent(`<body style="margin:0;padding:24px;background:#f0f2f7">${slotCardHtml(slots, seen)}</body>`);
+    await page.locator('body > div').screenshot({ path: file });
+  } finally {
+    await browser.close();
+  }
+  return file;
+}
+
+async function sendSlotAlert(slots, seen) {
+  const fresh = slots.filter((x) => !seen.has(x));
+  const n = fresh.length || slots.length;
+  const first = splitSlot(fresh[0] || slots[0]);
+  const subject = `${cfg.brandShort}: ${n} new driving test slot${n === 1 ? '' : 's'} - ${first.when}${first.centre ? ` (${first.centre})` : ''}`;
+  const text = `${cfg.brand}\n\nDriving test slots available (found ${new Date().toLocaleString('en-GB')}):\n\n`
+    + slots.map((x) => `  ${seen.has(x) ? '-    ' : 'NEW  '} ${x}`).join('\n')
+    + `\n\nOpen Site to book appointment: ${cfg.bookUrl}\nTo change the slot use this: ${cfg.changeUrl}\n`;
+
+  let attachments = [];
+  try {
+    const png = await renderSlotCard(slots, seen);
+    attachments = [{ filename: 'driving-test-slots.png', path: png }];
+  } catch (e) {
+    log('Could not create the slot image (sending without it):', e.message);
+  }
+  await sendEmail(subject, text, {
+    attachments,
+    html: `<div style="background:#f0f2f7;padding:24px 12px">${slotCardHtml(slots, seen)}</div>`,
+  });
+  pendingAlerts.push({
+    at: new Date().toISOString(), type: 'slots', to: cfg.to, slots,
+    summary: `${n} new: ${(fresh.length ? fresh : slots).join(' · ')}`,
+  });
+}
+
+// ---------- manual login in a normal Chrome window ----------
+function findChrome() {
+  const candidates = [
+    cfg.chromePath,
+    'C:/Program Files/Google/Chrome/Application/chrome.exe',
+    'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Google/Chrome/Application/chrome.exe'),
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/usr/bin/google-chrome',
+  ].filter(Boolean);
+  const found = candidates.find((p) => fs.existsSync(p));
+  if (!found) throw new Error('Google Chrome not found. Install it or set CHROME_PATH in .env.');
+  return found;
+}
+
+/** Opens a plain Chrome window (not automated) on the login page and waits until it is closed. */
+function openLoginWindow() {
+  return new Promise((resolve, reject) => {
+    fs.mkdirSync(cfg.profileDir, { recursive: true });
+    log('Opening Chrome. Sign in with Google, check you can see Available Tests, then CLOSE the Chrome window.');
+    const p = spawn(findChrome(), [
+      `--user-data-dir=${cfg.profileDir}`,
+      '--no-first-run',
+      '--no-default-browser-check',
+      cfg.loginUrl,
+    ], { stdio: 'ignore' });
+    p.on('error', reject);
+    p.on('exit', () => { log('Chrome closed; login window finished.'); resolve(); });
+  });
+}
+
+// ---------- reading slots from the page ----------
+/** Each slot is a line like "Monday 17 May 2027 8:00am"; the line above a group is the test centre. */
+function slotsFromText(bodyText) {
+  const re = new RegExp(cfg.apptPattern, 'i');
+  const slots = [];
+  let centre = '';
+  for (const raw of bodyText.split('\n')) {
+    const line = raw.replace(/\s+/g, ' ').trim();
+    if (!line) continue;
+    if (re.test(line)) slots.push(centre ? `${centre}: ${line}` : line);
+    else centre = line;
+  }
+  return slots;
+}
+
+// ---------- the check ----------
+async function checkOnce() {
+  let context;
+  try {
+    context = await chromium.launchPersistentContext(cfg.profileDir, {
+      channel: 'chrome', // the installed Chrome, so it can read the saved sign-in
+      headless: cfg.headless,
+      viewport: { width: 1280, height: 900 },
+    });
+  } catch (e) {
+    if (/ProcessSingleton|already in use|lock/i.test(e.message)) {
+      throw new Error('The Chrome profile is in use. Close the Testi Chrome window and the check will run next time.');
+    }
+    throw e;
+  }
+
+  try {
+    const page = context.pages()[0] || await context.newPage();
+    log(`Opening ${cfg.appointmentsUrl}`);
+    await page.goto(cfg.appointmentsUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
+    await page.waitForLoadState('networkidle', { timeout: 20000 }).catch(() => {});
+    await page.waitForTimeout(2500); // let the app render
+
+    const title = await page.title();
+    const bodyText = await page.locator('body').innerText().catch(() => '');
+
+    if (/just a moment|attention required/i.test(title)) return { status: 'blocked', url: page.url() };
+    const onLoginPage = /\/login/i.test(new URL(page.url()).pathname)
+      || (cfg.loginMarker && bodyText.includes(cfg.loginMarker));
+    if (onLoginPage) return { status: 'logged-out', url: page.url() };
+
+    let slots = cfg.apptPattern ? slotsFromText(bodyText) : [];
+    if (cfg.apptSel) {
+      slots.push(...(await page.locator(cfg.apptSel).allInnerTexts())
+        .map((t) => t.replace(/\s+/g, ' ').trim()).filter(Boolean));
+    }
+    slots = [...new Set(slots)];
+    const noneShown = cfg.noApptText && bodyText.toLowerCase().includes(cfg.noApptText.toLowerCase());
+    const found = slots.length > 0 && !noneShown;
+
+    if (args.has('--headed')) { // debug only: local copy of the page, never emailed
+      fs.mkdirSync(SHOT_DIR, { recursive: true });
+      await page.screenshot({ path: path.join(SHOT_DIR, `debug-${Date.now()}.png`), fullPage: true });
+    }
+    return { status: found ? 'found' : 'none', slots, url: page.url() };
+  } finally {
+    await context.close();
+  }
+}
+
+async function runCheck() {
+  cfg = loadConfig();
+  const state = loadState();
+  state.lastCheck = new Date().toISOString();
+  try {
+    const r = await checkOnce();
+    state.consecutiveErrors = 0;
+    state.lastStatus = r.status === 'none' ? 'No slots listed right now'
+      : r.status === 'found' ? `${r.slots.length} slot(s) listed`
+        : r.status === 'logged-out' ? 'Testi sign-in has expired: please sign in again' : 'Blocked by Cloudflare';
+
+    if (r.status === 'logged-out') {
+      log('Session expired: you need to sign in again.');
+      if (!state.loggedOutNotified) {
+        await sendEmail(`${cfg.brandShort} monitor: please sign in to Testi again`,
+          `The Testi session expired at ${new Date().toLocaleString()}, so checks are paused.\n\n`
+          + (cfg.autoOpenLogin
+            ? 'A Chrome window has been opened on the computer running the monitor. Sign in with Google there and close the window.'
+            : 'On the computer running the monitor, run:  npm run login'), { to: cfg.adminTo }).catch((e) => log('Email failed:', e.message));
+        state.loggedOutNotified = true;
+      }
+      saveState(state);
+      if (cfg.autoOpenLogin && !args.has('--once')) {
+        setState('login-needed');
+        agent.lastStatus = state.lastStatus;
+        heartbeat();
+        await openLoginWindow();
+        state.loggedOutNotified = false;
+      }
+      state.needsLogin = true;
+    } else if (r.status === 'blocked') {
+      throw new Error('Cloudflare challenge page shown. Try HEADLESS=false in .env, or a longer interval.');
+    } else {
+      state.loggedOutNotified = false;
+      state.needsLogin = false;
+
+      if (r.status === 'none') {
+        log('No test slots found');
+        state.seenSlots = [];
+        agent.slots = [];
+      } else {
+        const seen = new Set(state.seenSlots || []);
+        const fresh = r.slots.filter((x) => !seen.has(x));
+        agent.slots = r.slots.map((x) => ({ ...splitSlot(x), isNew: !seen.has(x) }));
+        log(`${r.slots.length} slot(s) listed, ${fresh.length} new`);
+        r.slots.forEach((x) => log(`   ${seen.has(x) ? ' ' : '*'} ${x}`));
+
+        if (fresh.length || cfg.repeatAlerts) {
+          await sendSlotAlert(r.slots, seen);
+          state.lastAlert = new Date().toISOString();
+        } else {
+          log('No new slots since the last email; not emailing again');
+        }
+        state.seenSlots = r.slots;
+      }
+    }
+  } catch (err) {
+    state.consecutiveErrors = (state.consecutiveErrors || 0) + 1;
+    log(`Check failed (${state.consecutiveErrors} in a row): ${err.message}`);
+    state.lastStatus = `Check failed: ${err.message}`;
+    if (state.consecutiveErrors === 5) {
+      await sendEmail(`${cfg.brandShort} monitor is failing`,
+        `The last 5 checks failed. Latest error:\n\n${err.stack || err.message}`, { to: cfg.adminTo }).catch(() => {});
+    }
+  }
+  saveState(state);
+  agent.lastCheck = state.lastCheck;
+  agent.lastStatus = state.lastStatus;
+  agent.consecutiveErrors = state.consecutiveErrors || 0;
+  return state;
+}
+
+/** Sent on every start (unless a slot alert already went out) so you know the monitor is running. */
+async function sendStartedEmail(state) {
+  const when = new Date().toLocaleString('en-GB', { dateStyle: 'full', timeStyle: 'short' });
+  const status = state.lastStatus || 'Unknown';
+  const text = `${cfg.brand}\n\nDriving test slot monitoring has started (${when}).\n\n`
+    + `First check: ${status}\nChecking every ~${cfg.intervalMin} minute(s). You will get an email as soon as a new slot appears.\n`;
+  const html = `<div style="background:#f0f2f7;padding:24px 12px"><div style="max-width:640px;margin:0 auto;font-family:Segoe UI,Helvetica,Arial,sans-serif;background:#fff;border:1px solid #e6e9f0;border-radius:12px;overflow:hidden">
+  <div style="background:#0b3d91;padding:22px 24px;color:#fff"><div style="font-size:22px;font-weight:800">${esc(cfg.brandShort)}</div><div style="font-size:13px;opacity:.85">${esc(cfg.brand)}</div></div>
+  <div style="padding:22px 24px;color:#1b2540">
+    <div style="font-size:20px;font-weight:700">Monitoring started &#10003;</div>
+    <div style="font-size:13px;color:#55607a;margin-top:4px">${esc(when)}</div>
+    <p style="font-size:15px;margin:18px 0 6px"><b>First check:</b> ${esc(status)}</p>
+    <p style="font-size:15px;margin:0">Checking every ~${cfg.intervalMin} minute(s). You will get an email as soon as a new slot appears.</p>
+  </div>
+  <div style="padding:12px 24px 20px;font-size:12px;color:#8a93a8;border-top:1px solid #e6e9f0">&copy; ${new Date().getFullYear()} ${esc(cfg.brand)}</div></div></div>`;
+  try {
+    await sendEmail(`${cfg.brandShort}: monitoring started - ${status}`, text, { html, to: cfg.adminTo });
+    pendingAlerts.push({ at: new Date().toISOString(), type: 'started', to: cfg.adminTo, summary: status });
+  } catch (e) {
+    log('Could not send the "monitoring started" email:', e.message);
+  }
+}
+
+// ---------- quiet hours ----------
+const toMin = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + (m || 0); };
+
+/** Milliseconds until quiet hours end, or 0 if it is not quiet hours now. Handles windows that cross midnight. */
+function msUntilQuietEnd(now = new Date()) {
+  if (!cfg.quietStart || !cfg.quietEnd) return 0;
+  const start = toMin(cfg.quietStart);
+  const end = toMin(cfg.quietEnd);
+  const cur = now.getHours() * 60 + now.getMinutes();
+  const quiet = start <= end ? cur >= start && cur < end : cur >= start || cur < end;
+  if (!quiet) return 0;
+  const resume = new Date(now);
+  resume.setHours(Math.floor(end / 60), end % 60, 0, 0);
+  if (resume <= now) resume.setDate(resume.getDate() + 1);
+  return resume - now;
+}
+
+
+// ---------- main ----------
+(async () => {
+  if (args.has('--login')) { await openLoginWindow(); return; }
+  if (args.has('--preview-card')) { // render the branded image only, no email
+    const file = await renderSlotCard(['Greenham: Monday 17 May 2027 8:00am', 'Greenham: Wednesday 19 May 2027 2:22pm',
+      'Greenham: Monday 24 May 2027 8:00am'], new Set(['Greenham: Monday 24 May 2027 8:00am']));
+    log(`Preview saved: ${file}`);
+    return;
+  }
+  if (args.has('--test-email')) {
+    validate();
+    if (args.has('--sample')) {
+      await sendSlotAlert(['Greenham: Monday 17 May 2027 8:00am', 'Greenham: Wednesday 19 May 2027 2:22pm'],
+        new Set(['Greenham: Wednesday 19 May 2027 2:22pm']));
+    } else {
+      await sendEmail(`${cfg.brandShort}: test email`, `Email settings work. Alerts from ${cfg.brand} will come to this address.`);
+    }
+    return;
+  }
+
+  validate();
+  if (!fs.existsSync(cfg.profileDir)) {
+    log('No saved sign-in yet. Opening the login window first.');
+    await openLoginWindow();
+  }
+  if (args.has('--once')) { await runCheck(); setState('stopped'); await heartbeat(); return; }
+
+  log(`Monitoring ${cfg.appointmentsUrl} every ~${cfg.intervalMin} min, paused ${cfg.quietStart}-${cfg.quietEnd}. Press Ctrl+C to stop.`);
+  if (cfg.alertOnStart) { // forget what was emailed before, so the first check emails the current slots
+    const st = loadState(); st.seenSlots = []; saveState(st);
+    log('ALERT_ON_START: the first check will email all current slots');
+  }
+  process.on('SIGINT', async () => {
+    log('Stopping...');
+    setState('stopped');
+    await Promise.race([heartbeat(), sleep(3000)]);
+    process.exit(0);
+  });
+
+  if (cfg.portalUrl && cfg.portalToken) {
+    log(`Reporting to the admin panel at ${cfg.portalUrl}`);
+    await heartbeat();
+    setInterval(heartbeat, 30000);
+  }
+
+  let first = true;
+  let nextCheckAt = Date.now(); // first check straight away
+  let lastCheckEnd = 0;
+  let backoff = 1;
+  let intervalUsed = cfg.intervalMin;
+  for (;;) {
+    cfg = loadConfig();
+    const force = checkNowRequested;
+
+    if (cfg.paused && !force) {
+      if (agent.state !== 'paused') { log('Paused from the admin panel'); setState('paused'); heartbeat(); }
+      await waitFor(5 * 60000);
+      continue;
+    }
+    const quietMs = msUntilQuietEnd();
+    if (quietMs && !force) {
+      if (agent.state !== 'quiet') {
+        log(`Night pause (${cfg.quietStart}-${cfg.quietEnd}): no checks. Resuming at ${new Date(Date.now() + quietMs).toLocaleString()}`);
+        setState('quiet', Date.now() + quietMs);
+        heartbeat();
+      }
+      await waitFor(quietMs);
+      if (!msUntilQuietEnd()) log('Night pause over: resuming checks');
+      continue;
+    }
+    if (cfg.intervalMin !== intervalUsed && lastCheckEnd) { // interval changed while waiting
+      nextCheckAt = lastCheckEnd + cfg.intervalMin * 60000 * backoff;
+      intervalUsed = cfg.intervalMin;
+      log(`Interval is now ${cfg.intervalMin} min; next check at ${new Date(nextCheckAt).toLocaleTimeString()}`);
+    }
+    if (!force && Date.now() < nextCheckAt) {
+      setState('waiting', nextCheckAt);
+      await waitFor(nextCheckAt - Date.now());
+      continue;
+    }
+
+    checkNowRequested = false;
+    setState('checking');
+    heartbeat();
+    const alertBefore = loadState().lastAlert;
+    const state = await runCheck();
+    if (first) {
+      first = false;
+      if (state.lastAlert === alertBefore) await sendStartedEmail(state); // no slot email went out
+    }
+    lastCheckEnd = Date.now();
+    if (state.needsLogin) { nextCheckAt = Date.now(); continue; } // just signed in again: check straight away
+
+    backoff = Math.min(2 ** Math.max(0, (state.consecutiveErrors || 0) - 1), 8);
+    intervalUsed = cfg.intervalMin;
+    const waitMs = cfg.intervalMin * 60000 * backoff * (0.8 + Math.random() * 0.4);
+    nextCheckAt = Date.now() + waitMs;
+    log(`Next check in ${(waitMs / 60000).toFixed(1)} min`);
+    setState('waiting', nextCheckAt);
+    heartbeat();
+  }
+})().catch((e) => { console.error(e); process.exit(1); });

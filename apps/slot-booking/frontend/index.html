@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Slot Booking — Mc'Harv Techlabs</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800;900&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet"/>
+<style>
+:root{
+  --navy:#060D1A;--navy2:#0C1E35;--navy3:#142848;--navy4:#1A3258;
+  --gold:#D4A032;--gold2:#F0BE56;--white:#F4F1EA;--text:#C8D8E8;--muted:#7A95B0;
+  --border:rgba(212,160,50,0.2);--border2:rgba(212,160,50,0.35);
+  --green:#3DD68C;--red:#FF6B6B;--amber:#F0BE56;--blue:#6FB7FF;
+}
+*{margin:0;padding:0;box-sizing:border-box;}
+body{font-family:'Barlow',sans-serif;background:var(--navy);color:var(--text);padding:1.75rem;min-height:100vh;}
+h1,h2{font-family:'Barlow Condensed',sans-serif;text-transform:uppercase;letter-spacing:1.5px;color:var(--white);}
+h1{font-size:2rem;font-weight:900;}
+h2{font-size:1.05rem;font-weight:800;margin-bottom:1rem;color:var(--gold2);}
+.top{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin-bottom:1.5rem;}
+.top-left{display:flex;align-items:center;gap:1rem;flex-wrap:wrap;}
+.sub{color:var(--muted);font-size:.9rem;margin-top:.2rem;}
+.pill{display:inline-flex;align-items:center;gap:.45rem;padding:.35rem .8rem;border-radius:999px;font-size:.8rem;font-weight:700;letter-spacing:.5px;text-transform:uppercase;border:1px solid;}
+.pill .dot{width:8px;height:8px;border-radius:50%;background:currentColor;}
+.pill.on{color:var(--green);border-color:rgba(61,214,140,.4);background:rgba(61,214,140,.08);}
+.pill.on .dot{animation:pulse 1.6s infinite;}
+.pill.off{color:var(--red);border-color:rgba(255,107,107,.4);background:rgba(255,107,107,.08);}
+@keyframes pulse{50%{opacity:.35}}
+.actions{display:flex;gap:.6rem;flex-wrap:wrap;}
+button{font-family:'Barlow Condensed',sans-serif;font-size:.95rem;font-weight:800;letter-spacing:1px;text-transform:uppercase;padding:.65rem 1.2rem;border-radius:6px;cursor:pointer;border:1.5px solid var(--gold);background:transparent;color:var(--gold2);transition:.15s;}
+button:hover{background:rgba(212,160,50,.12);}
+button.primary{background:linear-gradient(135deg,var(--gold),var(--gold2));color:var(--navy);border-color:transparent;}
+button.primary:hover{filter:brightness(1.08);}
+button:disabled{opacity:.45;cursor:not-allowed;}
+.state{background:linear-gradient(135deg,var(--navy3),var(--navy4));border:1.5px solid var(--border2);border-radius:10px;padding:1.1rem 1.4rem;margin-bottom:1.25rem;display:flex;align-items:center;gap:1rem;}
+.state-icon{font-size:1.8rem;}
+.state-title{font-family:'Barlow Condensed',sans-serif;font-size:1.35rem;font-weight:800;color:var(--white);letter-spacing:.5px;}
+.state-detail{color:var(--muted);font-size:.9rem;margin-top:.15rem;}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:1rem;margin-bottom:1.25rem;}
+.tile{background:var(--navy2);border:1px solid var(--border);border-radius:10px;padding:1rem 1.2rem;}
+.tile .v{font-family:'Barlow Condensed',sans-serif;font-size:1.7rem;font-weight:800;color:var(--white);}
+.tile .l{font-size:.75rem;text-transform:uppercase;letter-spacing:1px;color:var(--muted);margin-top:.2rem;}
+.cols{display:grid;grid-template-columns:1.2fr 1fr;gap:1.25rem;}
+@media (max-width:1000px){.cols{grid-template-columns:1fr;}}
+.card{background:var(--navy2);border:1px solid var(--border);border-radius:10px;padding:1.3rem 1.4rem;margin-bottom:1.25rem;}
+table{width:100%;border-collapse:collapse;}
+th{text-align:left;font-size:.72rem;text-transform:uppercase;letter-spacing:1px;color:var(--muted);padding:.5rem .6rem;border-bottom:1px solid var(--border);}
+td{padding:.75rem .6rem;border-bottom:1px solid rgba(212,160,50,.08);color:var(--white);font-size:.95rem;}
+td.c{color:var(--text);}
+.new{background:rgba(61,214,140,.12);color:var(--green);font-size:.7rem;font-weight:800;padding:.2rem .55rem;border-radius:999px;letter-spacing:.5px;}
+.empty{color:var(--muted);font-size:.92rem;padding:.6rem 0;}
+form{display:grid;grid-template-columns:1fr 1fr;gap:1rem;}
+.full{grid-column:1/-1;}
+label{display:flex;flex-direction:column;gap:.4rem;font-size:.75rem;text-transform:uppercase;letter-spacing:1px;color:var(--muted);font-weight:600;}
+input[type=text],input[type=number],input[type=time],input[type=email],input[type=url]{background:rgba(6,13,26,.8);border:1.5px solid var(--border);color:var(--white);padding:.7rem .85rem;font-family:'Barlow',sans-serif;font-size:.92rem;border-radius:5px;outline:none;text-transform:none;letter-spacing:0;}
+input:focus{border-color:var(--gold);}
+.check{flex-direction:row;align-items:center;gap:.6rem;text-transform:none;letter-spacing:0;font-size:.9rem;color:var(--text);}
+.check input{width:18px;height:18px;accent-color:var(--gold);}
+.hint{font-size:.78rem;color:var(--muted);text-transform:none;letter-spacing:0;font-weight:400;}
+.msg{font-size:.9rem;margin-top:.25rem;}
+.msg.ok{color:var(--green);} .msg.err{color:var(--red);}
+.log{background:#030812;border:1px solid var(--border);border-radius:6px;padding:.8rem;height:320px;overflow:auto;font-family:Consolas,'Courier New',monospace;font-size:.78rem;line-height:1.55;color:#a9bed3;white-space:pre-wrap;}
+.log .t{color:#5d7894;}
+.log .found{color:var(--green);} .log .err{color:var(--red);} .log .mail{color:var(--blue);}
+.alert-item{padding:.7rem 0;border-bottom:1px solid rgba(212,160,50,.08);}
+.alert-item:last-child{border-bottom:0;}
+.alert-when{font-size:.8rem;color:var(--muted);}
+.alert-slots{font-size:.9rem;color:var(--white);margin-top:.2rem;}
+.setup{border-color:var(--border2);}
+.setup ol{margin:.5rem 0 0 1.2rem;line-height:1.9;}
+.setup code{background:rgba(6,13,26,.8);padding:.1rem .4rem;border-radius:4px;color:var(--gold2);font-size:.85rem;}
+.overlay{position:fixed;inset:0;background:rgba(6,13,26,.92);display:none;align-items:center;justify-content:center;text-align:center;padding:2rem;z-index:10;}
+.overlay.open{display:flex;}
+.overlay h2{font-size:1.4rem;}
+</style>
+</head>
+<body>
+
+<div class="overlay" id="authOverlay">
+  <div><h2>Admin sign-in required</h2><p class="sub">Open this app from the admin panel after logging in.</p><p style="margin-top:1rem"><button class="primary" onclick="location.href='/admin'">Go to admin panel</button></p></div>
+</div>
+
+<div class="top">
+  <div class="top-left">
+    <div>
+      <h1>Slot Booking</h1>
+      <div class="sub">Driving test slot monitor · alerts by email</div>
+    </div>
+    <span class="pill off" id="agentPill"><span class="dot"></span><span id="agentPillText">Monitor offline</span></span>
+  </div>
+  <div class="actions">
+    <button id="checkNowBtn" class="primary" onclick="command('check-now')">Check now</button>
+    <button id="pauseBtn" onclick="togglePause()">Pause</button>
+  </div>
+</div>
+
+<div class="state">
+  <div class="state-icon" id="stateIcon">⏳</div>
+  <div>
+    <div class="state-title" id="stateTitle">Loading…</div>
+    <div class="state-detail" id="stateDetail"></div>
+  </div>
+</div>
+
+<div class="card setup" id="setupCard" style="display:none">
+  <h2>Connect the monitor</h2>
+  <div id="setupText"></div>
+</div>
+
+<div class="grid">
+  <div class="tile"><div class="v" id="tSlots">–</div><div class="l">Slots listed now</div></div>
+  <div class="tile"><div class="v" id="tLastCheck">–</div><div class="l">Last check</div></div>
+  <div class="tile"><div class="v" id="tLastAlert">–</div><div class="l">Last alert email</div></div>
+  <div class="tile"><div class="v" id="tErrors">–</div><div class="l">Failed checks in a row</div></div>
+</div>
+
+<div class="cols">
+  <div>
+    <div class="card">
+      <h2>Available slots</h2>
+      <div id="slots"><div class="empty">No data yet.</div></div>
+    </div>
+    <div class="card">
+      <h2>Activity log</h2>
+      <div class="log" id="log"></div>
+    </div>
+  </div>
+
+  <div>
+    <div class="card">
+      <h2>Settings</h2>
+      <form id="settingsForm" onsubmit="saveSettings(event)">
+        <label>Check every (minutes)
+          <input type="number" name="intervalMin" min="1" max="120" step="0.5" required/>
+        </label>
+        <label class="check" style="align-self:end;padding-bottom:.6rem"><input type="checkbox" name="paused"/> Paused</label>
+        <label>Night pause from
+          <input type="time" name="quietStart"/>
+        </label>
+        <label>Resume at
+          <input type="time" name="quietEnd"/>
+        </label>
+        <label class="full">Alert recipients
+          <input type="text" name="emailTo" placeholder="name@example.com, other@example.com"/>
+          <span class="hint">Comma-separated. Leave empty to use the address set on the monitor PC.</span>
+        </label>
+        <label class="full">Admin email (sign-in / failure notices)
+          <input type="text" name="adminEmail" placeholder="Same as alert recipients"/>
+        </label>
+        <label>Company name
+          <input type="text" name="companyName" required/>
+        </label>
+        <label>Short name (email header)
+          <input type="text" name="companyShortName" required/>
+        </label>
+        <label class="full">"Open Site to book appointment" link
+          <input type="url" name="bookUrl" required/>
+        </label>
+        <label class="full">"Change your slot" link
+          <input type="url" name="changeUrl" required/>
+        </label>
+        <label class="check full"><input type="checkbox" name="alertOnStart"/> Email all current slots each time the monitor starts</label>
+        <label class="check full"><input type="checkbox" name="repeatAlerts"/> Email on every check (not just when new slots appear)</label>
+        <div class="full" style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap">
+          <button type="submit" class="primary">Save settings</button>
+          <span class="msg" id="saveMsg"></span>
+        </div>
+        <div class="full hint">Changes reach the monitor within about 30 seconds.</div>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2>Alert history</h2>
+      <div id="alerts"><div class="empty">No alerts sent yet.</div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = '/api/admin/slot-booking';
+let data = null;
+let formDirty = false;
+
+const $ = (id) => document.getElementById(id);
+const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function ago(iso) {
+  if (!iso) return '–';
+  const s = Math.round((Date.now() - Date.parse(iso)) / 1000);
+  if (s < 5) return 'just now';
+  if (s < 60) return `${s}s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+}
+function until(iso) {
+  if (!iso) return '';
+  const s = Math.max(0, Math.round((Date.parse(iso) - Date.now()) / 1000));
+  return s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+const fmtTime = (iso) => iso ? new Date(iso).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+
+async function load() {
+  try {
+    const res = await fetch(API, { cache: 'no-store', credentials: 'same-origin' });
+    if (res.status === 401) { $('authOverlay').classList.add('open'); return; }
+    $('authOverlay').classList.remove('open');
+    data = await res.json();
+    render();
+  } catch (e) {
+    $('stateTitle').textContent = 'Cannot reach the website server';
+    $('stateDetail').textContent = e.message;
+  }
+}
+
+function render() {
+  const { status = {}, settings = {}, alerts = [], log = [], pendingCommands = {} } = data;
+  const online = !!status.online;
+  const seenEver = !!status.lastSeen;
+
+  $('agentPill').className = `pill ${online ? 'on' : 'off'}`;
+  $('agentPillText').textContent = online ? 'Monitor online' : (seenEver ? `Monitor offline · seen ${ago(status.lastSeen)}` : 'Monitor not connected');
+
+  renderBanner();
+
+  // setup help
+  const showSetup = !seenEver || !data.agentTokenConfigured;
+  $('setupCard').style.display = showSetup ? '' : 'none';
+  if (showSetup) {
+    $('setupText').innerHTML = !data.agentTokenConfigured
+      ? `<p>The website server has no <code>SLOT_AGENT_TOKEN</code>. Add a long random value to the server's <code>.env</code> and restart it.</p>`
+      : `<ol>
+          <li>In the monitor folder's <code>.env</code>, set <code>PORTAL_URL=${esc(location.origin)}</code></li>
+          <li>Set <code>SLOT_AGENT_TOKEN</code> to the same value as on this server</li>
+          <li>Run <code>npm start</code> in the monitor folder</li>
+        </ol>`;
+  }
+  renderRest();
+}
+
+function renderBanner() {
+  const { status = {}, settings = {}, pendingCommands = {} } = data;
+  const online = !!status.online;
+  const seenEver = !!status.lastSeen;
+  let icon = '⏳', title = 'Waiting for the monitor', detail = '';
+  if (!seenEver) { icon = '🔌'; title = 'Monitor not connected yet'; detail = 'Follow the steps below on the PC that runs the monitor.'; }
+  else if (!online && !['login-needed', 'stopped'].includes(status.state)) { icon = '⚠️'; title = 'Monitor is offline'; detail = `Last report ${ago(status.lastSeen)}. Check that "npm start" is still running on the monitor PC.`; }
+  else if (status.state === 'stopped') { icon = '⏹️'; title = 'Monitor stopped'; detail = `Stopped ${ago(status.lastSeen)}. Run "npm start" on the monitor PC to start it again.`; }
+  else if (status.state === 'login-needed') { icon = '🔑'; title = 'Testi sign-in needed'; detail = 'A Chrome window is open on the monitor PC. Sign in with Google there and close the window.'; }
+  else if (settings.paused || status.state === 'paused') { icon = '⏸️'; title = 'Paused'; detail = 'No checks are running. Press Resume to start again.'; }
+  else if (status.state === 'quiet') { icon = '🌙'; title = `Night pause until ${settings.quietEnd}`; detail = `No checks between ${settings.quietStart} and ${settings.quietEnd}.`; }
+  else if (status.state === 'checking') { icon = '🔎'; title = 'Checking Testi now…'; }
+  else if (status.state === 'waiting') { icon = '✅'; title = `Running · next check in ${until(status.nextCheckAt)}`; detail = status.lastStatus ? `Last result: ${status.lastStatus}` : ''; }
+  else if (status.state) { title = status.state; }
+  if (pendingCommands.checkNow) detail = 'Check requested; the monitor will run it within ~30 seconds. ' + detail;
+  $('stateIcon').textContent = icon; $('stateTitle').textContent = title; $('stateDetail').textContent = detail;
+}
+
+function renderRest() {
+  const { status = {}, settings = {}, alerts = [], log = [], pendingCommands = {} } = data;
+  const seenEver = !!status.lastSeen;
+  // buttons
+  $('pauseBtn').textContent = settings.paused ? 'Resume' : 'Pause';
+  $('checkNowBtn').disabled = !!pendingCommands.checkNow;
+
+  // tiles
+  const slots = status.slots || [];
+  $('tSlots').textContent = seenEver ? slots.length : '–';
+  $('tLastCheck').textContent = ago(status.lastCheck);
+  $('tLastAlert').textContent = ago(alerts[0]?.at);
+  $('tErrors').textContent = seenEver ? (status.consecutiveErrors || 0) : '–';
+  $('tErrors').style.color = status.consecutiveErrors ? 'var(--red)' : '';
+
+  // slots
+  $('slots').innerHTML = slots.length
+    ? `<table><tr><th>Date &amp; time</th><th>Test centre</th><th></th></tr>${slots.map((s) =>
+        `<tr><td>${esc(s.when)}</td><td class="c">${esc(s.centre)}</td><td style="text-align:right">${s.isNew ? '<span class="new">NEW</span>' : ''}</td></tr>`).join('')}</table>`
+    : `<div class="empty">${seenEver ? 'No slots listed at the last check.' : 'No data yet.'}</div>`;
+
+  // alerts
+  $('alerts').innerHTML = alerts.length
+    ? alerts.slice(0, 15).map((a) => `<div class="alert-item"><div class="alert-when">${esc(fmtTime(a.at))} · ${esc(a.type === 'started' ? 'Monitoring started' : 'Slot alert')} → ${esc(a.to || '')}</div>
+        <div class="alert-slots">${esc(a.summary || (a.slots || []).join(' · '))}</div></div>`).join('')
+    : '<div class="empty">No alerts sent yet.</div>';
+
+  // log
+  const box = $('log');
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  box.innerHTML = log.map((l) => {
+    const cls = /FOUND|slot\(s\) listed, [1-9]/i.test(l.m) ? 'found' : /fail|error|expired|blocked/i.test(l.m) ? 'err' : /email sent/i.test(l.m) ? 'mail' : '';
+    return `<div class="${cls}"><span class="t">${esc(l.t)}</span> ${esc(l.m)}</div>`;
+  }).join('') || '<span class="t">No activity yet.</span>';
+  if (atBottom) box.scrollTop = box.scrollHeight;
+
+  if (!formDirty) fillForm(settings);
+}
+
+function fillForm(s) {
+  const f = $('settingsForm');
+  for (const el of f.elements) {
+    if (!el.name || !(el.name in s)) continue;
+    if (el.type === 'checkbox') el.checked = !!s[el.name];
+    else el.value = s[el.name] ?? '';
+  }
+}
+
+$('settingsForm').addEventListener('input', () => { formDirty = true; });
+
+async function saveSettings(e) {
+  e.preventDefault();
+  const f = e.target;
+  const body = {};
+  for (const el of f.elements) {
+    if (!el.name) continue;
+    body[el.name] = el.type === 'checkbox' ? el.checked : el.value;
+  }
+  const msg = $('saveMsg');
+  msg.className = 'msg'; msg.textContent = 'Saving…';
+  try {
+    const res = await fetch(`${API}/settings`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(body) });
+    const out = await res.json();
+    if (!res.ok) throw new Error(out.error || 'Save failed');
+    msg.className = 'msg ok'; msg.textContent = 'Saved ✓';
+    formDirty = false;
+    data.settings = out.settings; render();
+  } catch (err) {
+    msg.className = 'msg err'; msg.textContent = err.message;
+  }
+}
+
+async function command(action) {
+  try {
+    const res = await fetch(`${API}/command`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ action }) });
+    if (!res.ok) throw new Error((await res.json()).error || 'Failed');
+    formDirty = false;
+    await load();
+  } catch (err) { alert(err.message); }
+}
+const togglePause = () => command(data?.settings?.paused ? 'resume' : 'pause');
+
+load();
+setInterval(load, 10000);
+setInterval(() => { if (data) renderBanner(); }, 1000); // live countdown only
+</script>
+</body>
+</html>

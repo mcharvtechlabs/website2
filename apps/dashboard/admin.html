@@ -422,6 +422,14 @@ main::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px;}
         <span class="sidebar-icon">💼</span>
         <span>Service Bill Generator</span>
       </a>
+      <a class="sidebar-link" onclick="showSection('slotbooking')">
+        <span class="sidebar-icon">🚗</span>
+        <span>SLOT BOOKING</span>
+      </a>
+      <a class="sidebar-link" onclick="showSection('appointments')">
+        <span class="sidebar-icon">📅</span>
+        <span>Appointments</span>
+      </a>
     </div>
 
     <div class="sidebar-section">
@@ -587,6 +595,46 @@ main::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px;}
           <div class="app-body">
             <p class="app-desc">Create professional service bills with employee details, customize services, calculate taxes, and download or email bills as PDF. Perfect for consultancy and professional services.</p>
             <div class="app-action" onclick="showSection('servicebill')">
+              <div class="app-action-text">Launch Application →</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Slot Booking -->
+        <div class="app-card">
+          <div class="app-header">
+            <div class="app-header-left">
+              <div class="app-icon">🚗</div>
+              <div class="app-header-text">
+                <h3>SLOT BOOKING</h3>
+                <p>Driving test slot alerts</p>
+              </div>
+            </div>
+            <div class="app-status">Active</div>
+          </div>
+          <div class="app-body">
+            <p class="app-desc">Monitor UK driving test slots around the clock. See live monitor status and available slots, pause or run checks, and manage alert emails and schedule.</p>
+            <div class="app-action" onclick="showSection('slotbooking')">
+              <div class="app-action-text">Launch Application →</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Appointments -->
+        <div class="app-card">
+          <div class="app-header">
+            <div class="app-header-left">
+              <div class="app-icon">📅</div>
+              <div class="app-header-text">
+                <h3>Appointments</h3>
+                <p>Bookings &amp; reminders</p>
+              </div>
+            </div>
+            <div class="app-status">Active</div>
+          </div>
+          <div class="app-body">
+            <p class="app-desc">Add, edit and delete appointments with customer, service, date and time. Get email notifications and automatic reminders, and share any appointment on WhatsApp.</p>
+            <div class="app-action" onclick="showSection('appointments')">
               <div class="app-action-text">Launch Application →</div>
             </div>
           </div>
@@ -978,7 +1026,7 @@ window.addEventListener('load', async () => {
 // Section Management
 function showSection(sectionName) {
   // If it's an app section, open modal instead
-  const appSections = ['invoice', 'report', 'resume', 'tds', 'letter'];
+  const appSections = ['invoice', 'report', 'resume', 'tds', 'letter', 'slotbooking', 'appointments'];
   if (appSections.includes(sectionName)) {
     openAppModal(sectionName);
     return;
@@ -1017,6 +1065,14 @@ function openAppModal(appName) {
     'letter': {
       title: '📝 Letter Generator',
       url: '/apps/letter-generator/'
+    },
+    'slotbooking': {
+      title: '🚗 SLOT BOOKING',
+      url: '/apps/slot-booking/'
+    },
+    'appointments': {
+      title: '📅 Appointments',
+      url: '/apps/appointments/'
     }
   };
   

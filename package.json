@@ -11,6 +11,8 @@
     "start:invoice": "cd apps/invoice-generator/backend && npm start",
     "start:resume": "cd apps/resume-builder/backend && npm start",
     "start:tds": "cd apps/tds-manager/backend && npm start",
+    "start:monitor": "cd apps/slot-booking/monitor && npm start",
+    "install:monitor": "cd apps/slot-booking/monitor && npm install",
     "start:all-backends": "concurrently \"npm run start:invoice\" \"npm run start:resume\" \"npm run start:tds\" \"npm start\"",
     "dev:invoice": "cd apps/invoice-generator/backend && npm run dev",
     "dev:resume": "cd apps/resume-builder/backend && npm run dev",
@@ -18,7 +20,8 @@
     "build": "echo \"Build skipped - server uses Express\"",
     "build:report": "echo \"Report builder not available\"",
     "lint": "echo \"Linting skipped\"",
-    "test": "echo \"No tests configured yet\""
+    "test": "echo \"No tests configured yet\"",
+    "postinstall": "npx puppeteer browsers install chrome"
   },
   "keywords": [
     "invoice",
@@ -51,7 +54,7 @@
     "nodemon": "^3.0.1"
   },
   "engines": {
-    "node": ">=16.0.0",
+    "node": ">=18.0.0",
     "npm": ">=7.0.0"
   }
 }

@@ -75,3 +75,11 @@ coverage/
 # Misc
 *.pem
 .env.*.pem
+
+# Slot Booking runtime data (status, log, recipients)
+data/slot-booking.json
+data/slot-booking.json.tmp
+
+# Appointments data (customer details)
+data/appointments.json
+data/appointments.json.tmp

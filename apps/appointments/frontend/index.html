@@ -1,0 +1,871 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Appointments — Mc'Harv Techlabs</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800;900&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet"/>
+<style>
+:root{
+  --navy:#060D1A;--navy2:#0C1E35;--navy3:#142848;--navy4:#1A3258;
+  --gold:#D4A032;--gold2:#F0BE56;--white:#F4F1EA;--text:#C8D8E8;--muted:#7A95B0;
+  --border:rgba(212,160,50,0.2);--border2:rgba(212,160,50,0.35);
+  --green:#3DD68C;--red:#FF6B6B;--blue:#6FB7FF;--wa:#25D366;
+}
+*{margin:0;padding:0;box-sizing:border-box;}
+body{font-family:'Barlow',sans-serif;background:var(--navy);color:var(--text);padding:1.75rem;min-height:100vh;}
+h1,h2,h3{font-family:'Barlow Condensed',sans-serif;text-transform:uppercase;letter-spacing:1.5px;color:var(--white);}
+h1{font-size:2rem;font-weight:900;}
+h2{font-size:1.25rem;font-weight:800;color:var(--gold2);margin-bottom:1rem;}
+.top{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin-bottom:1.5rem;}
+.sub{color:var(--muted);font-size:.9rem;margin-top:.2rem;}
+.actions{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;}
+button{font-family:'Barlow Condensed',sans-serif;font-size:.95rem;font-weight:800;letter-spacing:1px;text-transform:uppercase;padding:.65rem 1.2rem;border-radius:6px;cursor:pointer;border:1.5px solid var(--gold);background:transparent;color:var(--gold2);transition:.15s;}
+button:hover{background:rgba(212,160,50,.12);}
+button.primary{background:linear-gradient(135deg,var(--gold),var(--gold2));color:var(--navy);border-color:transparent;}
+button.primary:hover{filter:brightness(1.08);}
+button.wa{border-color:var(--wa);color:var(--wa);}
+button.wa:hover{background:rgba(37,211,102,.1);}
+button.danger{border-color:var(--red);color:var(--red);}
+button.danger:hover{background:rgba(255,107,107,.1);}
+button:disabled{opacity:.45;cursor:not-allowed;}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:1rem;margin-bottom:1.25rem;}
+.tile{background:var(--navy2);border:1px solid var(--border);border-radius:10px;padding:1rem 1.2rem;cursor:pointer;transition:.15s;}
+.tile:hover{border-color:var(--border2);}
+.tile .v{font-family:'Barlow Condensed',sans-serif;font-size:1.8rem;font-weight:800;color:var(--white);}
+.tile .l{font-size:.75rem;text-transform:uppercase;letter-spacing:1px;color:var(--muted);margin-top:.2rem;}
+.toolbar{display:flex;gap:.75rem;flex-wrap:wrap;align-items:center;margin-bottom:1rem;}
+.tabs{display:flex;gap:.25rem;background:var(--navy2);border:1px solid var(--border);border-radius:8px;padding:.25rem;flex-wrap:wrap;}
+.tab{border:0;padding:.45rem .9rem;font-size:.85rem;color:var(--muted);border-radius:5px;}
+.tab.active{background:rgba(212,160,50,.15);color:var(--gold2);}
+.search{flex:1;min-width:200px;}
+input,select,textarea{background:rgba(6,13,26,.8);border:1.5px solid var(--border);color:var(--white);padding:.7rem .85rem;font-family:'Barlow',sans-serif;font-size:.95rem;border-radius:5px;outline:none;width:100%;}
+input:focus,select:focus,textarea:focus{border-color:var(--gold);}
+input[type=date]::-webkit-calendar-picker-indicator,input[type=time]::-webkit-calendar-picker-indicator{filter:invert(.8);}
+textarea{resize:vertical;min-height:80px;}
+.card{background:var(--navy2);border:1px solid var(--border);border-radius:10px;padding:1.1rem 1.3rem;margin-bottom:1rem;}
+.day{font-family:'Barlow Condensed',sans-serif;font-size:1rem;font-weight:800;letter-spacing:1.2px;text-transform:uppercase;color:var(--gold2);margin:1.25rem 0 .6rem;display:flex;align-items:center;gap:.6rem;}
+.day .count{color:var(--muted);font-weight:600;font-size:.85rem;}
+.appt{display:grid;grid-template-columns:90px 1fr auto;gap:1rem;align-items:center;background:var(--navy2);border:1px solid var(--border);border-left:4px solid var(--gold);border-radius:8px;padding:.9rem 1.1rem;margin-bottom:.6rem;}
+.appt.completed{border-left-color:var(--green);opacity:.75;}
+.appt.cancelled{border-left-color:var(--red);opacity:.6;}
+.appt.cancelled .who{text-decoration:line-through;}
+.appt .time{font-family:'Barlow Condensed',sans-serif;font-size:1.35rem;font-weight:800;color:var(--white);line-height:1;}
+.appt .dur{font-size:.75rem;color:var(--muted);margin-top:.25rem;}
+.who{font-weight:600;color:var(--white);font-size:1.02rem;}
+.svc{color:var(--gold2);font-size:.9rem;margin-top:.1rem;}
+.meta{font-size:.82rem;color:var(--muted);margin-top:.3rem;display:flex;gap:.9rem;flex-wrap:wrap;}
+.meta a{color:var(--blue);text-decoration:none;}
+.badge{font-size:.68rem;font-weight:800;padding:.18rem .55rem;border-radius:999px;letter-spacing:.5px;text-transform:uppercase;margin-left:.5rem;vertical-align:middle;}
+.badge.completed{background:rgba(61,214,140,.12);color:var(--green);}
+.badge.cancelled{background:rgba(255,107,107,.12);color:var(--red);}
+.badge.soon{background:rgba(212,160,50,.15);color:var(--gold2);}
+.row-actions{display:flex;gap:.35rem;flex-wrap:wrap;justify-content:flex-end;}
+.icon-btn{padding:.45rem .6rem;font-size:.8rem;letter-spacing:.5px;}
+@media (max-width:760px){.appt{grid-template-columns:70px 1fr;}.row-actions{grid-column:1/-1;justify-content:flex-start;}body{padding:1rem;}}
+.empty{text-align:center;color:var(--muted);padding:3rem 1rem;background:var(--navy2);border:1px dashed var(--border2);border-radius:10px;}
+.empty .big{font-size:2.5rem;margin-bottom:.5rem;}
+/* modal */
+.modal{position:fixed;inset:0;background:rgba(3,8,18,.85);display:none;align-items:flex-start;justify-content:center;padding:2rem 1rem;overflow:auto;z-index:20;}
+.modal.open{display:flex;}
+.dialog{background:var(--navy2);border:1.5px solid var(--border2);border-radius:12px;padding:1.5rem;width:100%;max-width:640px;}
+.dialog-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:1.1rem;}
+.dialog-head h2{margin:0;}
+.x{border:0;font-size:1.4rem;padding:.2rem .5rem;color:var(--muted);}
+form,.form{display:grid;grid-template-columns:1fr 1fr;gap:.9rem;}
+.full{grid-column:1/-1;}
+label{display:flex;flex-direction:column;gap:.35rem;font-size:.72rem;text-transform:uppercase;letter-spacing:1px;color:var(--muted);font-weight:600;}
+label .req{color:var(--gold2);}
+.check{flex-direction:row;align-items:center;gap:.6rem;text-transform:none;letter-spacing:0;font-size:.92rem;color:var(--text);font-weight:500;}
+.check input{width:18px;height:18px;accent-color:var(--gold);}
+.checks{display:flex;flex-wrap:wrap;gap:.5rem 1.2rem;}
+.hint{font-size:.8rem;color:var(--muted);text-transform:none;letter-spacing:0;font-weight:400;}
+.section-label{grid-column:1/-1;font-family:'Barlow Condensed',sans-serif;font-weight:800;letter-spacing:1.2px;text-transform:uppercase;color:var(--gold2);font-size:.9rem;border-bottom:1px solid var(--border);padding-bottom:.35rem;margin-top:.4rem;}
+.dialog-foot{display:flex;justify-content:space-between;gap:.6rem;margin-top:1.2rem;flex-wrap:wrap;align-items:center;}
+.msg{font-size:.9rem;}
+.msg.ok{color:var(--green);} .msg.err{color:var(--red);}
+@media (max-width:560px){form,.form{grid-template-columns:1fr;}}
+.toast{position:fixed;bottom:1.5rem;left:50%;transform:translateX(-50%) translateY(150%);background:var(--navy3);border:1.5px solid var(--border2);color:var(--white);padding:.8rem 1.3rem;border-radius:8px;transition:.25s;z-index:30;font-size:.95rem;max-width:90vw;}
+.toast.show{transform:translateX(-50%) translateY(0);}
+.toast.err{border-color:var(--red);}
+.overlay{position:fixed;inset:0;background:rgba(6,13,26,.95);display:none;align-items:center;justify-content:center;text-align:center;padding:2rem;z-index:40;}
+.overlay.open{display:flex;}
+.wa-preview{white-space:pre-wrap;}
+.views{display:flex;gap:.4rem;margin-bottom:1.25rem;border-bottom:1px solid var(--border);}
+.view-btn{border:0;border-bottom:3px solid transparent;border-radius:0;padding:.7rem 1.1rem;color:var(--muted);font-size:1.05rem;}
+.view-btn:hover{background:transparent;color:var(--gold2);}
+.view-btn.active{color:var(--gold2);border-bottom-color:var(--gold);}
+.view-btn .n{font-size:.8rem;background:rgba(212,160,50,.15);color:var(--gold2);border-radius:999px;padding:.05rem .5rem;margin-left:.35rem;}
+.view{display:none;} .view.active{display:block;}
+.tbl-wrap{background:var(--navy2);border:1px solid var(--border);border-radius:10px;overflow-x:auto;}
+table{width:100%;border-collapse:collapse;}
+th{text-align:left;font-size:.72rem;text-transform:uppercase;letter-spacing:1px;color:var(--muted);padding:.75rem .9rem;border-bottom:1px solid var(--border);white-space:nowrap;}
+td{padding:.75rem .9rem;border-bottom:1px solid rgba(212,160,50,.08);color:var(--white);font-size:.95rem;vertical-align:middle;}
+tr:last-child td{border-bottom:0;}
+td.m{color:var(--muted);font-size:.88rem;}
+td a{color:var(--blue);text-decoration:none;}
+td .sm{font-size:.8rem;color:var(--muted);margin-top:.15rem;}
+.selected-hint{font-size:.78rem;color:var(--green);text-transform:none;letter-spacing:0;font-weight:500;min-height:1em;}
+</style>
+</head>
+<body>
+
+<div class="overlay" id="authOverlay">
+  <div><h2>Admin sign-in required</h2><p class="sub">Open this app from the admin panel after logging in.</p><p style="margin-top:1rem"><button class="primary" onclick="location.href='/admin'">Go to admin panel</button></p></div>
+</div>
+
+<div class="top">
+  <div>
+    <h1>📅 Appointments</h1>
+    <div class="sub" id="subline">Manage bookings, email reminders and WhatsApp sharing</div>
+  </div>
+  <div class="actions">
+    <button onclick="openSettings()">⚙ Settings</button>
+    <button class="primary" onclick="openForm()">+ New appointment</button>
+  </div>
+</div>
+
+<div class="views" id="views">
+  <button class="view-btn active" data-v="appts">📅 Appointments</button>
+  <button class="view-btn" data-v="customers">👤 Customers <span class="n" id="nCustomers">0</span></button>
+  <button class="view-btn" data-v="services">🛎 Services <span class="n" id="nServices">0</span></button>
+</div>
+
+<div class="view active" id="view-appts">
+<div class="grid">
+  <div class="tile" onclick="setFilter('today')"><div class="v" id="stToday">0</div><div class="l">Today</div></div>
+  <div class="tile" onclick="setFilter('week')"><div class="v" id="stWeek">0</div><div class="l">Next 7 days</div></div>
+  <div class="tile" onclick="setFilter('upcoming')"><div class="v" id="stUpcoming">0</div><div class="l">Upcoming</div></div>
+  <div class="tile" onclick="setFilter('completed')"><div class="v" id="stDone">0</div><div class="l">Completed</div></div>
+</div>
+
+<div class="toolbar">
+  <div class="tabs" id="tabs">
+    <button class="tab" data-f="upcoming">Upcoming</button>
+    <button class="tab" data-f="today">Today</button>
+    <button class="tab" data-f="week">7 days</button>
+    <button class="tab" data-f="past">Past</button>
+    <button class="tab" data-f="completed">Completed</button>
+    <button class="tab" data-f="cancelled">Cancelled</button>
+    <button class="tab" data-f="all">All</button>
+  </div>
+  <input class="search" id="search" type="search" placeholder="Search customer, service, phone…"/>
+</div>
+
+<div id="list"></div>
+</div>
+
+<div class="view" id="view-customers">
+  <div class="toolbar">
+    <input class="search" id="cSearch" type="search" placeholder="Search name, phone, email…"/>
+    <button class="primary" onclick="openCustomer()">+ New customer</button>
+  </div>
+  <div id="customerList"></div>
+</div>
+
+<div class="view" id="view-services">
+  <div class="toolbar">
+    <input class="search" id="sSearch" type="search" placeholder="Search services…"/>
+    <button class="primary" onclick="openService()">+ New service</button>
+  </div>
+  <div id="serviceTable"></div>
+</div>
+
+<!-- Add / edit -->
+<div class="modal" id="formModal">
+  <div class="dialog">
+    <div class="dialog-head"><h2 id="formTitle">New appointment</h2><button class="x" onclick="closeModal('formModal')">×</button></div>
+    <form id="apptForm" autocomplete="off">
+      <div class="section-label">Customer</div>
+      <label class="full">Name <span class="req">*</span><input name="customerName" list="customerOptions" required maxlength="120" placeholder="Pick a saved customer or type a new name"/>
+        <span class="selected-hint" id="custHint"></span></label>
+      <datalist id="customerOptions"></datalist>
+      <input type="hidden" name="customerId"/>
+      <label>Phone / WhatsApp<input name="customerPhone" type="tel" placeholder="+91 98765 43210" maxlength="30"/></label>
+      <label>Email<input name="customerEmail" type="email" maxlength="160"/></label>
+
+      <div class="section-label">Appointment</div>
+      <label class="full">Service <span class="req">*</span><input name="service" list="serviceList" required maxlength="120" placeholder="Pick a saved service or type a new one"/>
+        <span class="selected-hint" id="svcHint"></span></label>
+      <datalist id="serviceList"></datalist>
+      <label>Date <span class="req">*</span><input name="date" type="date" required/></label>
+      <label>Time <span class="req">*</span><input name="time" type="time" required/></label>
+      <label>Duration
+        <select name="durationMin">
+          <option value="15">15 min</option><option value="30" selected>30 min</option><option value="45">45 min</option>
+          <option value="60">1 hour</option><option value="90">1.5 hours</option><option value="120">2 hours</option>
+          <option value="180">3 hours</option><option value="240">4 hours</option><option value="480">Full day</option>
+        </select>
+      </label>
+      <label>Status
+        <select name="status"><option value="scheduled">Scheduled</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select>
+      </label>
+      <label class="full">Location / meeting link<input name="location" maxlength="200" placeholder="Office, address or video link"/></label>
+      <label class="full">Notes<textarea name="notes" maxlength="2000"></textarea></label>
+      <label class="check full"><input type="checkbox" name="notifyCustomer"/> Email the customer too (confirmation, changes and reminders)</label>
+      <div class="hint full" id="reminderHint"></div>
+    </form>
+    <div class="dialog-foot">
+      <span class="msg" id="formMsg"></span>
+      <div class="actions">
+        <button onclick="closeModal('formModal')">Cancel</button>
+        <button class="primary" id="saveBtn" onclick="saveAppt()">Save</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- WhatsApp -->
+<div class="modal" id="waModal">
+  <div class="dialog">
+    <div class="dialog-head"><h2>💬 Share via WhatsApp</h2><button class="x" onclick="closeModal('waModal')">×</button></div>
+    <div class="form">
+      <label class="full">Message<textarea id="waText" rows="9"></textarea></label>
+      <label class="full">Send to number<input id="waPhone" type="tel" placeholder="Leave blank to pick a contact in WhatsApp"/>
+        <span class="hint">Customer's number is filled in. Clear it to forward to anyone (yourself, a colleague, a group).</span></label>
+    </div>
+    <div class="dialog-foot">
+      <button onclick="copyWa()">📋 Copy text</button>
+      <div class="actions">
+        <button onclick="openWa(true)">Forward to contact…</button>
+        <button class="wa" onclick="openWa(false)">Open WhatsApp</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Customer -->
+<div class="modal" id="customerModal">
+  <div class="dialog">
+    <div class="dialog-head"><h2 id="customerTitle">New customer</h2><button class="x" onclick="closeModal('customerModal')">×</button></div>
+    <form id="customerForm" autocomplete="off">
+      <label class="full">Name <span class="req">*</span><input name="name" required maxlength="120"/></label>
+      <label>Phone / WhatsApp<input name="phone" type="tel" maxlength="30" placeholder="+91 98765 43210"/></label>
+      <label>Email<input name="email" type="email" maxlength="160"/></label>
+      <label class="full">Notes<textarea name="notes" maxlength="2000" placeholder="Preferences, address, anything useful"></textarea></label>
+    </form>
+    <div class="dialog-foot">
+      <span class="msg" id="customerMsg"></span>
+      <div class="actions"><button onclick="closeModal('customerModal')">Cancel</button><button class="primary" onclick="saveCustomer()">Save</button></div>
+    </div>
+  </div>
+</div>
+
+<!-- Service -->
+<div class="modal" id="serviceModal">
+  <div class="dialog">
+    <div class="dialog-head"><h2 id="serviceTitle">New service</h2><button class="x" onclick="closeModal('serviceModal')">×</button></div>
+    <form id="serviceForm" autocomplete="off">
+      <label class="full">Service name <span class="req">*</span><input name="name" required maxlength="120"/></label>
+      <label>Usual duration
+        <select name="durationMin">
+          <option value="15">15 min</option><option value="30" selected>30 min</option><option value="45">45 min</option>
+          <option value="60">1 hour</option><option value="90">1.5 hours</option><option value="120">2 hours</option>
+          <option value="180">3 hours</option><option value="240">4 hours</option><option value="480">Full day</option>
+        </select>
+      </label>
+      <label>Price <span class="hint" id="priceCur"></span><input name="price" type="number" min="0" step="0.01" placeholder="Optional"/></label>
+      <label class="full">Notes<textarea name="notes" maxlength="2000"></textarea></label>
+    </form>
+    <div class="dialog-foot">
+      <span class="msg" id="serviceMsg"></span>
+      <div class="actions"><button onclick="closeModal('serviceModal')">Cancel</button><button class="primary" onclick="saveService()">Save</button></div>
+    </div>
+  </div>
+</div>
+
+<!-- Settings -->
+<div class="modal" id="settingsModal">
+  <div class="dialog">
+    <div class="dialog-head"><h2>⚙ Settings</h2><button class="x" onclick="closeModal('settingsModal')">×</button></div>
+    <div class="form">
+      <label class="full">Send notifications &amp; reminders to<input id="sEmail" type="email" placeholder=""/>
+        <span class="hint" id="sEmailHint"></span></label>
+      <label class="full">Reminder emails
+        <div class="checks" id="sReminders"></div>
+        <span class="hint">Sent to you, and to the customer when "Email the customer too" is ticked.</span></label>
+      <label>Business name (shown in emails)<input id="sBusiness" maxlength="80"/></label>
+      <label>WhatsApp country code<input id="sCountry" maxlength="4" placeholder="91"/>
+        <span class="hint">Added to numbers without one.</span></label>
+      <label>Currency symbol<input id="sCurrency" maxlength="4" placeholder="₹"/></label>
+      <label>Time zone<input id="sTz" readonly/>
+        <span class="hint">Taken from this device; used for email times.</span></label>
+    </div>
+    <div class="dialog-foot">
+      <span class="msg" id="settingsMsg"></span>
+      <div class="actions">
+        <button onclick="testEmail()">Send test email</button>
+        <button class="primary" onclick="saveSettings()">Save</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const API = '/api/admin/appointments';
+const SAPI = '/api/admin/appointments-settings';
+const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+let data = { appointments: [], customers: [], services: [], settings: {}, reminderChoices: [] };
+let view = 'appts';
+let customerOptionMap = new Map(); // datalist text -> customer
+let editingCustomerId = null;
+let editingServiceId = null;
+let filter = 'upcoming';
+let editingId = null;
+let waAppt = null;
+
+async function api(url, opts = {}) {
+  const res = await fetch(url, { credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, ...opts });
+  if (res.status === 401) { $('authOverlay').classList.add('open'); throw new Error('Sign in required'); }
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || `Request failed (${res.status})`);
+  return body;
+}
+
+function toast(text, err = false) {
+  const t = $('toast');
+  t.textContent = text;
+  t.className = `toast show${err ? ' err' : ''}`;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => t.classList.remove('show'), 3200);
+}
+
+async function load() {
+  try {
+    data = await api(API);
+    // Keep the server's time zone in step with this device
+    if (data.settings.timeZone !== TZ) api(SAPI, { method: 'PUT', body: JSON.stringify({ timeZone: TZ }) }).catch(() => {});
+    render();
+  } catch (e) { if (e.message !== 'Sign in required') toast(e.message, true); }
+}
+
+// ---------- dates ----------
+const startOf = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const fmtTime = (a) => new Date(a.startAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const fmtDur = (m) => m >= 60 ? `${m / 60 % 1 ? (m / 60).toFixed(1) : m / 60} h` : `${m} min`;
+const fmtLong = (a) => new Date(a.startAt).toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true });
+function dayLabel(dateStr) {
+  const today = startOf(new Date());
+  const d = new Date(`${dateStr}T00:00`);
+  const diff = Math.round((d - today) / 86400000);
+  const long = d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
+  if (diff === 0) return `Today · ${long}`;
+  if (diff === 1) return `Tomorrow · ${long}`;
+  if (diff === -1) return `Yesterday · ${long}`;
+  return long;
+}
+
+// ---------- list ----------
+function matches(a, f, now) {
+  const t = Date.parse(a.startAt);
+  const end = t + a.durationMin * 60000;
+  const today = ymd(new Date());
+  switch (f) {
+    case 'upcoming': return a.status === 'scheduled' && end >= now;
+    case 'today': return a.date === today && a.status !== 'cancelled';
+    case 'week': return a.status === 'scheduled' && end >= now && t < startOf(new Date()).getTime() + 8 * 86400000;
+    case 'past': return end < now && a.status !== 'cancelled';
+    case 'completed': return a.status === 'completed';
+    case 'cancelled': return a.status === 'cancelled';
+    default: return true;
+  }
+}
+
+function setFilter(f) { filter = f; render(); }
+
+function render() {
+  const now = Date.now();
+  const list = data.appointments;
+  $('stToday').textContent = list.filter((a) => matches(a, 'today', now)).length;
+  $('stWeek').textContent = list.filter((a) => matches(a, 'week', now)).length;
+  $('stUpcoming').textContent = list.filter((a) => matches(a, 'upcoming', now)).length;
+  $('stDone').textContent = list.filter((a) => a.status === 'completed').length;
+  document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.f === filter));
+
+  const next = list.find((a) => matches(a, 'upcoming', now));
+  $('subline').textContent = next ? `Next: ${next.customerName} · ${next.service} · ${dayLabel(next.date).split(' · ')[0]} ${fmtTime(next)}` : 'No upcoming appointments';
+
+  renderPickers();
+  renderCustomers();
+  renderServices();
+
+  const q = $('search').value.trim().toLowerCase();
+  let rows = list.filter((a) => matches(a, filter, now));
+  if (q) rows = rows.filter((a) => [a.customerName, a.service, a.customerPhone, a.customerEmail, a.location, a.notes].join(' ').toLowerCase().includes(q));
+  if (['past', 'completed', 'cancelled', 'all'].includes(filter)) rows = [...rows].reverse();
+
+  if (!rows.length) {
+    $('list').innerHTML = `<div class="empty"><div class="big">📭</div>${q ? 'No appointments match your search.' : 'No appointments here.'}<div style="margin-top:1rem"><button class="primary" onclick="openForm()">+ New appointment</button></div></div>`;
+    return;
+  }
+  const groups = new Map();
+  for (const a of rows) { if (!groups.has(a.date)) groups.set(a.date, []); groups.get(a.date).push(a); }
+  let html = '';
+  for (const [date, items] of groups) {
+    html += `<div class="day">${esc(dayLabel(date))} <span class="count">${items.length}</span></div>`;
+    for (const a of items) html += rowHtml(a, now);
+  }
+  $('list').innerHTML = html;
+}
+
+function rowHtml(a, now) {
+  const t = Date.parse(a.startAt);
+  const soon = a.status === 'scheduled' && t > now && t - now < 2 * 3600000;
+  const badge = a.status !== 'scheduled' ? `<span class="badge ${a.status}">${a.status}</span>` : soon ? `<span class="badge soon">Soon</span>` : '';
+  const meta = [
+    a.customerPhone && `📞 <a href="tel:${esc(a.customerPhone.replace(/[^\d+]/g, ''))}">${esc(a.customerPhone)}</a>`,
+    a.customerEmail && `✉ <a href="mailto:${esc(a.customerEmail)}">${esc(a.customerEmail)}</a>`,
+    a.location && `📍 ${esc(a.location)}`,
+    a.notes && `📝 ${esc(a.notes.length > 60 ? a.notes.slice(0, 60) + '…' : a.notes)}`
+  ].filter(Boolean).map((m) => `<span>${m}</span>`).join('');
+  const id = esc(a.id);
+  return `<div class="appt ${a.status}">
+    <div><div class="time">${esc(fmtTime(a))}</div><div class="dur">${esc(fmtDur(a.durationMin))}</div></div>
+    <div><div class="who">${esc(a.customerName)}${badge}</div><div class="svc">${esc(a.service)}</div>${meta ? `<div class="meta">${meta}</div>` : ''}</div>
+    <div class="row-actions">
+      <button class="icon-btn" onclick="openForm('${id}')" title="Edit">✏ Edit</button>
+      <button class="icon-btn wa" onclick="openWhatsApp('${id}')" title="Share on WhatsApp">💬 WhatsApp</button>
+      ${a.status === 'scheduled' ? `<button class="icon-btn" onclick="remind('${id}', this)" title="Email a reminder now">🔔 Remind</button>
+      <button class="icon-btn" onclick="setStatus('${id}','completed')" title="Mark as done">✓ Done</button>` : `<button class="icon-btn" onclick="setStatus('${id}','scheduled')" title="Back to scheduled">↺ Reopen</button>`}
+      <button class="icon-btn danger" onclick="removeAppt('${id}')" title="Delete">🗑</button>
+    </div>
+  </div>`;
+}
+
+// ---------- add / edit ----------
+function openForm(id, prefill = {}) {
+  editingId = id || null;
+  const f = $('apptForm');
+  f.reset();
+  $('formMsg').textContent = '';
+  const a = id && data.appointments.find((x) => x.id === id);
+  $('formTitle').textContent = a ? 'Edit appointment' : 'New appointment';
+  if (a) {
+    for (const k of ['customerName', 'customerPhone', 'customerEmail', 'service', 'date', 'time', 'location', 'notes', 'status']) f.elements[k].value = a[k] || '';
+    const dur = f.elements.durationMin;
+    if (![...dur.options].some((o) => +o.value === a.durationMin)) dur.add(new Option(fmtDur(a.durationMin), a.durationMin));
+    dur.value = a.durationMin;
+    f.elements.notifyCustomer.checked = !!a.notifyCustomer;
+    f.elements.customerId.value = a.customerId || '';
+  } else {
+    f.elements.customerId.value = '';
+    const d = new Date(Date.now() + 3600000);
+    d.setMinutes(d.getMinutes() < 30 ? 30 : 60, 0, 0);
+    f.elements.date.value = ymd(d);
+    f.elements.time.value = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    f.elements.status.value = 'scheduled';
+    const c = prefill.customerId && data.customers.find((x) => x.id === prefill.customerId);
+    if (c) pickCustomer(c);
+    const sv = prefill.serviceId && data.services.find((x) => x.id === prefill.serviceId);
+    if (sv) { f.elements.service.value = sv.name; onServiceInput(true); }
+  }
+  updateCustHint(); onServiceInput(false);
+  const offs = data.settings.reminderOffsets || [];
+  $('reminderHint').textContent = `You'll get an email for new, changed and cancelled appointments${offs.length ? `, plus reminders ${offs.map(offLabel).join(' and ')} before` : ''} (to ${data.ownerEmail || 'the address set in Settings'}).`;
+  openModal('formModal');
+  setTimeout(() => (f.elements.customerName.value ? f.elements.service : f.elements.customerName).focus(), 50);
+}
+
+async function saveAppt() {
+  const f = $('apptForm');
+  if (!f.reportValidity()) return;
+  const v = Object.fromEntries(new FormData(f));
+  const start = new Date(`${v.date}T${v.time}`);
+  if (Number.isNaN(start.getTime())) { $('formMsg').textContent = 'Check the date and time'; $('formMsg').className = 'msg err'; return; }
+  const body = { ...v, durationMin: Number(v.durationMin), notifyCustomer: f.elements.notifyCustomer.checked, startAt: start.toISOString(), timeZone: TZ };
+  $('saveBtn').disabled = true;
+  try {
+    if (editingId) await api(`${API}/${encodeURIComponent(editingId)}`, { method: 'PUT', body: JSON.stringify(body) });
+    else await api(API, { method: 'POST', body: JSON.stringify(body) });
+    closeModal('formModal');
+    toast(editingId ? 'Appointment updated' : 'Appointment added');
+    await load();
+  } catch (e) {
+    $('formMsg').textContent = e.message; $('formMsg').className = 'msg err';
+  } finally { $('saveBtn').disabled = false; }
+}
+
+async function setStatus(id, status) {
+  const a = data.appointments.find((x) => x.id === id);
+  if (!a) return;
+  try {
+    await api(`${API}/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ status }) });
+    toast(status === 'completed' ? 'Marked as done' : 'Moved back to scheduled');
+    await load();
+  } catch (e) { toast(e.message, true); }
+}
+
+async function removeAppt(id) {
+  const a = data.appointments.find((x) => x.id === id);
+  if (!a) return;
+  if (!confirm(`Delete the appointment with ${a.customerName} (${a.service}, ${fmtLong(a)})?`)) return;
+  const future = a.status === 'scheduled' && Date.parse(a.startAt) > Date.now();
+  const notify = future && (a.notifyCustomer && a.customerEmail
+    ? confirm(`Email ${a.customerName} that it's cancelled?\n\nOK = send cancellation email · Cancel = delete quietly`)
+    : true);
+  try {
+    await api(`${API}/${encodeURIComponent(id)}?notify=${notify}`, { method: 'DELETE' });
+    toast('Appointment deleted');
+    await load();
+  } catch (e) { toast(e.message, true); }
+}
+
+async function remind(id, btn) {
+  btn.disabled = true;
+  try {
+    const r = await api(`${API}/${encodeURIComponent(id)}/remind`, { method: 'POST' });
+    toast(`Reminder emailed to ${r.sent.join(', ')}`);
+  } catch (e) { toast(e.message, true); }
+  finally { btn.disabled = false; }
+}
+
+// ---------- WhatsApp ----------
+function waMessage(a) {
+  const lines = [
+    `*Appointment${a.status === 'cancelled' ? ' (cancelled)' : ''}*`,
+    `👤 ${a.customerName}`,
+    `🛎 ${a.service}`,
+    `📅 ${fmtLong(a)}`,
+    `⏱ ${fmtDur(a.durationMin)}`,
+    a.location && `📍 ${a.location}`,
+    a.customerPhone && `📞 ${a.customerPhone}`,
+    a.notes && `📝 ${a.notes}`,
+    '',
+    `— ${data.settings.businessName || ''}`
+  ];
+  return lines.filter((l) => l !== undefined && l !== false && l !== null).join('\n').trim();
+}
+
+function openWhatsApp(id) {
+  waAppt = data.appointments.find((x) => x.id === id);
+  if (!waAppt) return;
+  $('waText').value = waMessage(waAppt);
+  $('waPhone').value = waAppt.customerPhone || '';
+  openModal('waModal');
+}
+
+function waNumber(raw) {
+  let s = String(raw || '').trim();
+  if (!s) return '';
+  const intl = s.startsWith('+') || s.startsWith('00');
+  let d = s.replace(/\D/g, '');
+  if (s.startsWith('00')) d = d.slice(2);
+  if (!intl) {
+    const cc = (data.settings.countryCode || '').replace(/\D/g, '');
+    d = d.replace(/^0+/, '');
+    if (cc && d.length <= 10) d = cc + d; // local number: add the country code
+  }
+  return d;
+}
+
+function openWa(pickContact) {
+  const text = encodeURIComponent($('waText').value);
+  const num = pickContact ? '' : waNumber($('waPhone').value);
+  window.open(`https://wa.me/${num}?text=${text}`, '_blank', 'noopener');
+}
+
+async function copyWa() {
+  try { await navigator.clipboard.writeText($('waText').value); toast('Copied'); }
+  catch { $('waText').select(); document.execCommand('copy'); toast('Copied'); }
+}
+
+// ---------- settings ----------
+const offLabel = (m) => m >= 1440 ? `${m / 1440} day${m === 1440 ? '' : 's'}` : m >= 60 ? `${m / 60} hour${m === 60 ? '' : 's'}` : `${m} min`;
+
+function openSettings() {
+  const s = data.settings;
+  $('sEmail').value = s.notifyEmail || '';
+  $('sEmail').placeholder = data.ownerEmail || 'you@example.com';
+  $('sEmailHint').textContent = s.notifyEmail ? '' : data.ownerEmail ? `Blank = ${data.ownerEmail} (from the website's email settings)` : 'No address set yet: emails will not be sent.';
+  $('sBusiness').value = s.businessName || '';
+  $('sCountry').value = s.countryCode || '';
+  $('sTz').value = TZ;
+  $('sCurrency').value = s.currency || '';
+  $('sReminders').innerHTML = (data.reminderChoices || []).map((m) =>
+    `<label class="check"><input type="checkbox" value="${m}" ${(s.reminderOffsets || []).includes(m) ? 'checked' : ''}/> ${offLabel(m)} before</label>`).join('');
+  $('settingsMsg').textContent = '';
+  openModal('settingsModal');
+}
+
+async function saveSettings() {
+  const body = {
+    notifyEmail: $('sEmail').value.trim(),
+    businessName: $('sBusiness').value.trim(),
+    countryCode: $('sCountry').value.trim(),
+    currency: $('sCurrency').value.trim(),
+    timeZone: TZ,
+    reminderOffsets: [...$('sReminders').querySelectorAll('input:checked')].map((i) => Number(i.value))
+  };
+  try {
+    const r = await api(SAPI, { method: 'PUT', body: JSON.stringify(body) });
+    data.settings = r.settings; data.ownerEmail = r.ownerEmail;
+    closeModal('settingsModal');
+    toast('Settings saved');
+  } catch (e) { $('settingsMsg').textContent = e.message; $('settingsMsg').className = 'msg err'; }
+}
+
+async function testEmail() {
+  $('settingsMsg').textContent = 'Sending…'; $('settingsMsg').className = 'msg';
+  try {
+    if ($('sEmail').value.trim() !== (data.settings.notifyEmail || '')) {
+      await saveSettings();
+      openModal('settingsModal');
+    }
+    const r = await api(`${SAPI}/test`, { method: 'POST' });
+    $('settingsMsg').textContent = `Test email sent to ${r.to}`; $('settingsMsg').className = 'msg ok';
+  } catch (e) { $('settingsMsg').textContent = e.message; $('settingsMsg').className = 'msg err'; }
+}
+
+// ---------- pickers in the appointment form ----------
+const money = (p) => p === '' || p === null || p === undefined ? '' : `${data.settings.currency || ''}${Number(p).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+
+function renderPickers() {
+  const counts = {};
+  for (const c of data.customers) counts[c.name.toLowerCase()] = (counts[c.name.toLowerCase()] || 0) + 1;
+  customerOptionMap = new Map();
+  let opts = '';
+  for (const c of data.customers) {
+    const label = counts[c.name.toLowerCase()] > 1 && c.phone ? `${c.name} (${c.phone})` : c.name;
+    customerOptionMap.set(label.toLowerCase(), c);
+    opts += `<option value="${esc(label)}">${esc([c.phone, c.email].filter(Boolean).join(' · '))}</option>`;
+  }
+  $('customerOptions').innerHTML = opts;
+  $('serviceList').innerHTML = data.services.map((sv) =>
+    `<option value="${esc(sv.name)}">${esc([fmtDur(sv.durationMin), money(sv.price)].filter(Boolean).join(' · '))}</option>`).join('');
+}
+
+function pickCustomer(c) {
+  const f = $('apptForm');
+  f.elements.customerName.value = c.name;
+  f.elements.customerPhone.value = c.phone || '';
+  f.elements.customerEmail.value = c.email || '';
+  f.elements.customerId.value = c.id;
+  updateCustHint();
+}
+
+function updateCustHint() {
+  const f = $('apptForm');
+  const name = f.elements.customerName.value.trim();
+  const id = f.elements.customerId.value;
+  const c = id && data.customers.find((x) => x.id === id);
+  $('custHint').textContent = c ? '✓ Saved customer' : name ? '+ New customer: will be added to your customer list' : '';
+  $('custHint').style.color = c ? 'var(--green)' : 'var(--gold2)';
+}
+
+function onCustomerInput() {
+  const f = $('apptForm');
+  const v = f.elements.customerName.value.trim().toLowerCase();
+  const c = customerOptionMap.get(v);
+  if (c) return pickCustomer(c);
+  // Typing a different name unlinks the saved customer
+  const linked = data.customers.find((x) => x.id === f.elements.customerId.value);
+  if (linked && linked.name.toLowerCase() !== v) f.elements.customerId.value = '';
+  updateCustHint();
+}
+
+function onServiceInput(setDuration) {
+  const f = $('apptForm');
+  const name = f.elements.service.value.trim();
+  const sv = data.services.find((x) => x.name.toLowerCase() === name.toLowerCase());
+  if (sv && setDuration) {
+    const dur = f.elements.durationMin;
+    if (![...dur.options].some((o) => +o.value === sv.durationMin)) dur.add(new Option(fmtDur(sv.durationMin), sv.durationMin));
+    dur.value = sv.durationMin;
+  }
+  $('svcHint').textContent = sv ? `✓ Saved service${sv.price !== '' ? ` · ${money(sv.price)}` : ''}` : name ? '+ New service: will be added to your service list' : '';
+  $('svcHint').style.color = sv ? 'var(--green)' : 'var(--gold2)';
+}
+
+$('apptForm').elements.customerName.addEventListener('input', onCustomerInput);
+$('apptForm').elements.service.addEventListener('input', () => onServiceInput(true));
+
+// ---------- views ----------
+function setView(v) {
+  view = v;
+  document.querySelectorAll('.view-btn').forEach((b) => b.classList.toggle('active', b.dataset.v === v));
+  document.querySelectorAll('.view').forEach((el) => el.classList.toggle('active', el.id === `view-${v}`));
+}
+$('views').addEventListener('click', (e) => { const b = e.target.closest('.view-btn'); if (b) setView(b.dataset.v); });
+
+// ---------- customers ----------
+function customerStats(c) {
+  const now = Date.now();
+  const mine = data.appointments.filter((a) => a.customerId === c.id && a.status !== 'cancelled');
+  const next = mine.find((a) => a.status === 'scheduled' && Date.parse(a.startAt) > now);
+  const past = mine.filter((a) => Date.parse(a.startAt) <= now);
+  return { total: mine.length, next, last: past[past.length - 1] };
+}
+
+function renderCustomers() {
+  $('nCustomers').textContent = data.customers.length;
+  const q = $('cSearch').value.trim().toLowerCase();
+  const rows = data.customers.filter((c) => !q || [c.name, c.phone, c.email, c.notes].join(' ').toLowerCase().includes(q));
+  if (!rows.length) {
+    $('customerList').innerHTML = `<div class="empty"><div class="big">👤</div>${q ? 'No customers match your search.' : 'No customers yet. Add one, or they are added automatically when you book.'}<div style="margin-top:1rem"><button class="primary" onclick="openCustomer()">+ New customer</button></div></div>`;
+    return;
+  }
+  const shortDate = (a) => new Date(a.startAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  $('customerList').innerHTML = `<div class="tbl-wrap"><table>
+    <thead><tr><th>Customer</th><th>Phone</th><th>Email</th><th>Bookings</th><th>Next</th><th>Last visit</th><th></th></tr></thead><tbody>
+    ${rows.map((c) => {
+      const st = customerStats(c);
+      const id = esc(c.id);
+      return `<tr>
+        <td><b>${esc(c.name)}</b>${c.notes ? `<div class="sm">${esc(c.notes.length > 50 ? c.notes.slice(0, 50) + '…' : c.notes)}</div>` : ''}</td>
+        <td>${c.phone ? `<a href="tel:${esc(c.phone.replace(/[^\d+]/g, ''))}">${esc(c.phone)}</a>` : '<span class="sm">—</span>'}</td>
+        <td>${c.email ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : '<span class="sm">—</span>'}</td>
+        <td class="m">${st.total}</td>
+        <td class="m">${st.next ? esc(`${shortDate(st.next)} ${fmtTime(st.next)}`) : '—'}</td>
+        <td class="m">${st.last ? esc(shortDate(st.last)) : '—'}</td>
+        <td><div class="row-actions">
+          <button class="icon-btn primary" onclick="openForm(null,{customerId:'${id}'})">📅 Book</button>
+          <button class="icon-btn" onclick="openCustomer('${id}')">✏ Edit</button>
+          ${c.phone ? `<button class="icon-btn wa" onclick="whatsAppCustomer('${id}')">💬</button>` : ''}
+          <button class="icon-btn danger" onclick="removeCustomer('${id}')">🗑</button>
+        </div></td></tr>`;
+    }).join('')}
+    </tbody></table></div>`;
+}
+
+function openCustomer(id) {
+  editingCustomerId = id || null;
+  const f = $('customerForm');
+  f.reset();
+  $('customerMsg').textContent = '';
+  const c = id && data.customers.find((x) => x.id === id);
+  $('customerTitle').textContent = c ? 'Edit customer' : 'New customer';
+  if (c) for (const k of ['name', 'phone', 'email', 'notes']) f.elements[k].value = c[k] || '';
+  openModal('customerModal');
+  setTimeout(() => f.elements.name.focus(), 50);
+}
+
+async function saveCustomer() {
+  const f = $('customerForm');
+  if (!f.reportValidity()) return;
+  const body = Object.fromEntries(new FormData(f));
+  try {
+    const r = editingCustomerId
+      ? await api(`/api/admin/appointments-customers/${encodeURIComponent(editingCustomerId)}`, { method: 'PUT', body: JSON.stringify(body) })
+      : await api('/api/admin/appointments-customers', { method: 'POST', body: JSON.stringify(body) });
+    closeModal('customerModal');
+    toast(editingCustomerId ? `Customer updated${r.updatedAppointments ? ` (and ${r.updatedAppointments} upcoming appointment${r.updatedAppointments > 1 ? 's' : ''})` : ''}` : 'Customer added');
+    await load();
+  } catch (e) { $('customerMsg').textContent = e.message; $('customerMsg').className = 'msg err'; }
+}
+
+async function removeCustomer(id) {
+  const c = data.customers.find((x) => x.id === id);
+  if (!c) return;
+  const n = customerStats(c).total;
+  if (!confirm(`Remove ${c.name} from your customers?${n ? `\n\nTheir ${n} appointment${n > 1 ? 's stay' : ' stays'} in the calendar.` : ''}`)) return;
+  try { await api(`/api/admin/appointments-customers/${encodeURIComponent(id)}`, { method: 'DELETE' }); toast('Customer removed'); await load(); }
+  catch (e) { toast(e.message, true); }
+}
+
+function whatsAppCustomer(id) {
+  const c = data.customers.find((x) => x.id === id);
+  if (!c) return;
+  const st = customerStats(c);
+  $('waText').value = st.next ? waMessage(st.next) : `Hi ${c.name}, `;
+  $('waPhone').value = c.phone || '';
+  openModal('waModal');
+}
+
+// ---------- services ----------
+function renderServices() {
+  $('nServices').textContent = data.services.length;
+  $('priceCur').textContent = data.settings.currency ? `(${data.settings.currency})` : '';
+  const q = $('sSearch').value.trim().toLowerCase();
+  const rows = data.services.filter((sv) => !q || [sv.name, sv.notes].join(' ').toLowerCase().includes(q));
+  if (!rows.length) {
+    $('serviceTable').innerHTML = `<div class="empty"><div class="big">🛎</div>${q ? 'No services match your search.' : 'No services yet. Add one, or they are added automatically when you book.'}<div style="margin-top:1rem"><button class="primary" onclick="openService()">+ New service</button></div></div>`;
+    return;
+  }
+  const now = Date.now();
+  $('serviceTable').innerHTML = `<div class="tbl-wrap"><table>
+    <thead><tr><th>Service</th><th>Duration</th><th>Price</th><th>Bookings</th><th>Upcoming</th><th></th></tr></thead><tbody>
+    ${rows.map((sv) => {
+      const mine = data.appointments.filter((a) => a.serviceId === sv.id && a.status !== 'cancelled');
+      const upcoming = mine.filter((a) => a.status === 'scheduled' && Date.parse(a.startAt) > now).length;
+      const id = esc(sv.id);
+      return `<tr>
+        <td><b>${esc(sv.name)}</b>${sv.notes ? `<div class="sm">${esc(sv.notes.length > 60 ? sv.notes.slice(0, 60) + '…' : sv.notes)}</div>` : ''}</td>
+        <td class="m">${esc(fmtDur(sv.durationMin))}</td>
+        <td class="m">${esc(money(sv.price)) || '—'}</td>
+        <td class="m">${mine.length}</td>
+        <td class="m">${upcoming}</td>
+        <td><div class="row-actions">
+          <button class="icon-btn primary" onclick="openForm(null,{serviceId:'${id}'})">📅 Book</button>
+          <button class="icon-btn" onclick="openService('${id}')">✏ Edit</button>
+          <button class="icon-btn danger" onclick="removeService('${id}')">🗑</button>
+        </div></td></tr>`;
+    }).join('')}
+    </tbody></table></div>`;
+}
+
+function openService(id) {
+  editingServiceId = id || null;
+  const f = $('serviceForm');
+  f.reset();
+  $('serviceMsg').textContent = '';
+  const sv = id && data.services.find((x) => x.id === id);
+  $('serviceTitle').textContent = sv ? 'Edit service' : 'New service';
+  if (sv) {
+    f.elements.name.value = sv.name;
+    const dur = f.elements.durationMin;
+    if (![...dur.options].some((o) => +o.value === sv.durationMin)) dur.add(new Option(fmtDur(sv.durationMin), sv.durationMin));
+    dur.value = sv.durationMin;
+    f.elements.price.value = sv.price === '' ? '' : sv.price;
+    f.elements.notes.value = sv.notes || '';
+  }
+  openModal('serviceModal');
+  setTimeout(() => f.elements.name.focus(), 50);
+}
+
+async function saveService() {
+  const f = $('serviceForm');
+  if (!f.reportValidity()) return;
+  const v = Object.fromEntries(new FormData(f));
+  const body = { ...v, durationMin: Number(v.durationMin), price: v.price === '' ? '' : Number(v.price) };
+  try {
+    if (editingServiceId) await api(`/api/admin/appointments-services/${encodeURIComponent(editingServiceId)}`, { method: 'PUT', body: JSON.stringify(body) });
+    else await api('/api/admin/appointments-services', { method: 'POST', body: JSON.stringify(body) });
+    closeModal('serviceModal');
+    toast(editingServiceId ? 'Service updated' : 'Service added');
+    await load();
+  } catch (e) { $('serviceMsg').textContent = e.message; $('serviceMsg').className = 'msg err'; }
+}
+
+async function removeService(id) {
+  const sv = data.services.find((x) => x.id === id);
+  if (!sv) return;
+  if (!confirm(`Remove "${sv.name}" from your services?\n\nExisting appointments keep their service name.`)) return;
+  try { await api(`/api/admin/appointments-services/${encodeURIComponent(id)}`, { method: 'DELETE' }); toast('Service removed'); await load(); }
+  catch (e) { toast(e.message, true); }
+}
+
+$('cSearch').addEventListener('input', renderCustomers);
+$('sSearch').addEventListener('input', renderServices);
+$('customerForm').addEventListener('submit', (e) => { e.preventDefault(); saveCustomer(); });
+$('serviceForm').addEventListener('submit', (e) => { e.preventDefault(); saveService(); });
+
+// ---------- modal helpers ----------
+function openModal(id) { $(id).classList.add('open'); }
+function closeModal(id) { $(id).classList.remove('open'); }
+document.querySelectorAll('.modal').forEach((m) => m.addEventListener('mousedown', (e) => { if (e.target === m) closeModal(m.id); }));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.querySelectorAll('.modal.open').forEach((m) => closeModal(m.id)); });
+$('apptForm').addEventListener('submit', (e) => { e.preventDefault(); saveAppt(); });
+$('tabs').addEventListener('click', (e) => { if (e.target.dataset.f) setFilter(e.target.dataset.f); });
+$('search').addEventListener('input', render);
+
+load();
+setInterval(() => { if (!document.querySelector('.modal.open')) load(); }, 60000);
+</script>
+</body>
+</html>

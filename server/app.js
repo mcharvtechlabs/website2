@@ -19,6 +19,10 @@ import bcrypt from 'bcryptjs';
 import { createRequire } from 'module';
 import expressSession from 'express-session';
 import passport from './oauth.js';
+import { createSlotBookingRouter } from './slotBooking.js';
+import { startSlotMonitor } from './slotMonitorLauncher.js';
+import { createAppointmentsRouter } from './appointments.js';
+import { sendEmail } from './config/mailer.js';
 import {
   getPublicReviews,
   submitReview,
@@ -70,7 +74,9 @@ app.use(morgan(NODE_ENV === 'development' ? 'dev' : 'combined'));
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 100,
-  message: 'Too many requests from this IP'
+  message: 'Too many requests from this IP',
+  // Slot Booking polls often; its routes are protected by the agent token / admin session instead
+  skip: (req) => req.path.startsWith('/api/slot-booking/') || req.path.startsWith('/api/admin/slot-booking')
 });
 app.use(limiter);
 
@@ -118,6 +124,12 @@ app.use(passport.session());
 
 // Static files
 app.use(express.static(join(rootDir, 'public')));
+
+// Slot Booking admin app (monitor agent reports + admin controls)
+app.use(createSlotBookingRouter({ verifyAdmin: verifyAdminSession, dataDir: join(rootDir, 'data') }));
+
+// Appointments app (add/edit/delete appointments, email notifications + reminders)
+app.use(createAppointmentsRouter({ verifyAdmin: verifyAdminSession, dataDir: join(rootDir, 'data'), sendEmail }));
 
 // Embedded invoice API (single-process Hostinger deployment)
 process.env.INVOICE_EMBEDDED = 'true';
@@ -412,6 +424,12 @@ app.use('/apps/resume-builder', express.static(join(rootDir, 'apps/resume-builde
 
 // Serve TDS Manager (frontend only)
 app.use('/apps/tds-manager', express.static(join(rootDir, 'apps/tds-manager/frontend')));
+
+// Serve Slot Booking (frontend only; its API needs the admin session)
+app.use('/apps/slot-booking', express.static(join(rootDir, 'apps/slot-booking/frontend')));
+
+// Serve Appointments (frontend only; its API needs the admin session)
+app.use('/apps/appointments', express.static(join(rootDir, 'apps/appointments/frontend')));
 
 // Serve Letter Generator (frontend only)
 app.use('/apps/letter-generator', express.static(join(rootDir, 'apps/letter-generator/frontend')));
@@ -803,10 +821,13 @@ app.listen(PORT, () => {
   • Report Generator: http://localhost:${PORT}/apps/report-generator
   • Resume Builder: http://localhost:${PORT}/apps/resume-builder
   • TDS Manager: http://localhost:${PORT}/apps/tds-manager
+  • Slot Booking: http://localhost:${PORT}/apps/slot-booking
+  • Appointments: http://localhost:${PORT}/apps/appointments
 
 ✓ API Status: http://localhost:${PORT}/api/status
 ✓ Health Check: http://localhost:${PORT}/health
   `);
+  startSlotMonitor({ rootDir, port: PORT });
 });
 
 // Graceful shutdown

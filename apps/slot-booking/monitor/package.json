@@ -1,0 +1,20 @@
+{
+  "name": "testi-monitor",
+  "version": "1.0.0",
+  "description": "Logs in to a site on a schedule, checks for available appointments and emails when any are found.",
+  "main": "src/monitor.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node src/monitor.js",
+    "login": "node src/monitor.js --login",
+    "once": "node src/monitor.js --once",
+    "debug": "node src/monitor.js --once --headed",
+    "test-email": "node src/monitor.js --test-email",
+    "sample-alert": "node src/monitor.js --test-email --sample"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "nodemailer": "^6.9.14",
+    "playwright": "^1.47.0"
+  }
+}
