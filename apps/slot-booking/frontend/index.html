@@ -92,6 +92,7 @@ input:focus{border-color:var(--gold);}
     <button id="checkNowBtn" class="primary" onclick="command('check-now')">Check now</button>
     <button id="pauseBtn" onclick="togglePause()">Pause</button>
     <button id="loginOpenBtn" style="display:none" onclick="openLogin()">🔑 Sign in to Testi</button>
+    <button id="runBtn" style="display:none" onclick="toggleRun()">⏹ Stop monitor</button>
   </div>
 </div>
 
@@ -269,7 +270,8 @@ function renderBanner() {
   let icon = '⏳', title = 'Waiting for the monitor', detail = '';
   if (!seenEver) { icon = '🔌'; title = 'Monitor not connected yet'; detail = 'Follow the steps below on the PC that runs the monitor.'; }
   else if (!online && !['login-needed', 'stopped'].includes(status.state)) { icon = '⚠️'; title = 'Monitor is offline'; detail = status.mode === 'server' ? `Last report ${ago(status.lastSeen)}. The server monitor restarts by itself; if this stays, restart the website.` : `Last report ${ago(status.lastSeen)}. Check that "npm start" is still running on the monitor PC.`; }
-  else if (status.state === 'stopped') { icon = '⏹️'; title = 'Monitor stopped'; detail = `Stopped ${ago(status.lastSeen)}. Run "npm start" on the monitor PC to start it again.`; }
+  else if (data.monitorStopped) { icon = '⏹️'; title = 'Monitor stopped'; detail = 'Stopped from this page. The Testi sign-in is kept; press Start monitor to resume.'; }
+  else if (status.state === 'stopped') { icon = '⏹️'; title = 'Monitor stopped'; detail = data.launcher ? `Stopped ${ago(status.lastSeen)}; it starts again by itself within a minute.` : `Stopped ${ago(status.lastSeen)}. Run "npm start" on the monitor PC to start it again.`; }
   else if (status.state === 'login-needed') { icon = '🔑'; title = 'Testi sign-in needed'; detail = status.mode === 'server' ? 'Use "Sign in to Testi" below (email code). Checks resume by themselves once signed in.' : 'A Chrome window is open on the monitor PC. Sign in with Google there and close the window.'; }
   else if (settings.paused || status.state === 'paused') { icon = '⏸️'; title = 'Paused'; detail = 'No checks are running. Press Resume to start again.'; }
   else if (status.state === 'quiet') { icon = '🌙'; title = `Night pause until ${settings.quietEnd}`; detail = `No checks between ${settings.quietStart} and ${settings.quietEnd}.`; }
@@ -361,6 +363,10 @@ async function command(action) {
   } catch (err) { alert(err.message); }
 }
 const togglePause = () => command(data?.settings?.paused ? 'resume' : 'pause');
+function toggleRun() {
+  if (data?.monitorStopped) return command('start-monitor');
+  if (confirm('Stop the monitor? No checks or alerts until you press Start monitor. The Testi sign-in is kept.')) command('stop-monitor');
+}
 
 // ---------- Testi sign-in (server monitor) ----------
 let loginShownOpen = false;
@@ -370,8 +376,13 @@ function renderLogin() {
   const server = status.mode === 'server';
   const needed = status.state === 'login-needed';
   const active = ['requested', 'working', 'code-sent'].includes(L.state) || (L.state === 'error' && needed);
-  const show = server && (needed || active || loginShownOpen);
-  $('loginOpenBtn').style.display = server && !show ? '' : 'none';
+  const show = server && !data.monitorStopped && (needed || active || loginShownOpen);
+  $('loginOpenBtn').style.display = server && !show && !data.monitorStopped ? '' : 'none';
+  // Stop / Start: for a monitor the website starts itself
+  const rb = $('runBtn');
+  rb.style.display = data.launcher ? '' : 'none';
+  rb.textContent = data.monitorStopped ? '▶ Start monitor' : '⏹ Stop monitor';
+  rb.className = data.monitorStopped ? 'primary' : '';
   $('loginCard').style.display = show ? '' : 'none';
   if (!show) return;
   const codeStep = L.state === 'code-sent' || (L.state === 'requested' && L.message && /code to Testi/.test(L.message));

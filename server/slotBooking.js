@@ -182,7 +182,8 @@ export function createSlotBookingRouter({ verifyAdmin, dataDir }) {
       sessionUploadedAt: d.sessionUploadedAt || null,
       serverSession: fs.existsSync(sessionFile),
       launcher: d.launcher || null,
-      login: d.login || null
+      login: d.login || null,
+      monitorStopped: !!d.monitorStopped
     });
   });
 
@@ -203,6 +204,8 @@ export function createSlotBookingRouter({ verifyAdmin, dataDir }) {
     else if (action === 'resume') d.settings.paused = false;
     else if (action === 'check-now') d.commands.checkNow = true;
     else if (action === 'clear-log') d.log = [];
+    else if (action === 'stop-monitor') d.monitorStopped = true;   // the launcher ends the monitor within ~10s
+    else if (action === 'start-monitor') d.monitorStopped = false; // ...and starts it again
     else return res.status(400).json({ error: 'Unknown action' });
     d.settingsSeeded = true;
     save(d);

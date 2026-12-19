@@ -776,16 +776,21 @@ function msUntilQuietEnd(now = new Date()) {
 
   if (SERVER_MODE) log(`Server mode: using the uploaded Testi sign-in (${SESSION_FILE})`);
   log(`Monitoring ${cfg.appointmentsUrl} every ~${cfg.intervalMin} min, paused ${cfg.quietStart}-${cfg.quietEnd}. Press Ctrl+C to stop.`);
-  if (cfg.alertOnStart) { // forget what was emailed before, so the first check emails the current slots
+  const resuming = process.env.MONITOR_RESUME === '1';
+  if (resuming) log('Resuming: only new slots will be emailed');
+  if (cfg.alertOnStart && !resuming) { // forget what was emailed before, so the first check emails the current slots
     const st = loadState(); st.seenSlots = []; saveState(st);
     log('ALERT_ON_START: the first check will email all current slots');
   }
-  process.on('SIGINT', async () => {
+  const shutdown = async () => {
     log('Stopping...');
     setState('stopped');
-    await Promise.race([heartbeat(), sleep(3000)]);
+    await closeLoginSession().catch(() => {});
+    await Promise.race([heartbeat(), sleep(6000)]);
     process.exit(0);
-  });
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown); // Stop monitor from the admin page
 
   if (cfg.portalUrl && cfg.portalToken) {
     log(`Reporting to the admin panel at ${cfg.portalUrl}`);
@@ -837,7 +842,7 @@ function msUntilQuietEnd(now = new Date()) {
     const state = await runCheck();
     if (first) {
       first = false;
-      if (state.lastAlert === alertBefore) await sendStartedEmail(state); // no slot email went out
+      if (state.lastAlert === alertBefore && process.env.MONITOR_RESUME !== '1') await sendStartedEmail(state); // no slot email went out
     }
     lastCheckEnd = Date.now();
     if (state.needsLogin) { // just signed in again: check straight away, once

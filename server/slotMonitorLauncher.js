@@ -132,11 +132,24 @@ export function startSlotMonitor({ rootDir, dataDir = join(rootDir, 'data'), por
     }
   };
 
+  // Stop / Start from the admin page: a flag in the shared data file
+  const wantStopped = () => { try { return !!JSON.parse(fs.readFileSync(join(dataDir, 'slot-booking.json'), 'utf8')).monitorStopped; } catch { return false; } };
+  let pending = null; // a scheduled launch
+  const schedule = (ms) => { clearTimeout(pending); pending = setTimeout(() => { pending = null; launch(); }, ms); pending.unref?.(); };
+  let reportedStopped = false;
+  let launches = 0;
+
   const launch = () => {
-    if (stopping) return;
+    if (stopping || child) return;
+    if (wantStopped()) {
+      if (!reportedStopped) reportLauncher(dataDir, { state: 'stopped', message: 'Stopped from the admin page. Press Start monitor to run it again.' });
+      reportedStopped = true;
+      return; // the watcher below starts it when the flag is cleared
+    }
+    reportedStopped = false;
     if (!acquireLock()) {
       console.log(`[slot-monitor] Another copy of the website (pid ${readLockPid(lockFile)}) runs the monitor; checking again in 2 min`);
-      setTimeout(launch, RECHECK_MS).unref();
+      schedule(RECHECK_MS);
       return;
     }
     const other = otherMonitorOnline(dataDir);
@@ -146,12 +159,13 @@ export function startSlotMonitor({ rootDir, dataDir = join(rootDir, 'data'), por
         reportLauncher(dataDir, { state: 'waiting', message: `A monitor on ${other} is already reporting; the server monitor starts when it stops` });
       }
       waitingLogged = true;
-      setTimeout(launch, RECHECK_MS).unref();
+      schedule(RECHECK_MS);
       return;
     }
     waitingLogged = false;
     const startedAt = Date.now();
-    child = spawn(process.execPath, [script], { cwd: dir, env, windowsHide: true });
+    // After a Stop/Start or a crash the monitor resumes: no "alert all current slots" / "started" emails
+    child = spawn(process.execPath, [script], { cwd: dir, env: { ...env, MONITOR_RESUME: launches++ > 0 ? '1' : '' }, windowsHide: true });
     console.log(`[slot-monitor] Started in ${serverMode ? 'server' : 'PC'} mode (pid ${child.pid})`);
     reportLauncher(dataDir, { state: 'started', mode: serverMode ? 'server' : 'pc', message: `Started in ${serverMode ? 'server' : 'PC'} mode` });
     pipe(child.stdout, process.stdout);
@@ -163,10 +177,16 @@ export function startSlotMonitor({ rootDir, dataDir = join(rootDir, 'data'), por
     child.on('exit', (code, signal) => {
       child = null;
       if (stopping) return;
+      if (wantStopped()) {
+        console.log('[slot-monitor] Stopped from the admin page');
+        reportLauncher(dataDir, { state: 'stopped', message: 'Stopped from the admin page. Press Start monitor to run it again.' });
+        reportedStopped = true;
+        return;
+      }
       if (Date.now() - startedAt > STABLE_RUN_MS) delay = 5000;
       console.log(`[slot-monitor] Exited (${signal || `code ${code}`}); restarting in ${delay / 1000}s`);
       reportLauncher(dataDir, { state: 'crashed', message: `Monitor stopped (${signal || `exit code ${code}`}); restarting in ${Math.round(delay / 1000)}s`, output: recent.slice() });
-      setTimeout(launch, delay).unref();
+      schedule(delay);
       delay = Math.min(delay * 2, 10 * 60 * 1000);
     });
   };
@@ -176,6 +196,14 @@ export function startSlotMonitor({ rootDir, dataDir = join(rootDir, 'data'), por
     if (child) child.kill();
     if (haveLock) { try { fs.unlinkSync(lockFile); } catch { /* ignore */ } haveLock = false; }
   };
+  // Every 10s: stop the monitor when the admin page asks, start it again when allowed
+  setInterval(() => {
+    if (stopping) return;
+    const stopped = wantStopped();
+    if (stopped && child) { console.log('[slot-monitor] Stopping (requested from the admin page)'); child.kill('SIGTERM'); }
+    else if (!stopped && !child && !pending && reportedStopped) { delay = 5000; launch(); }
+  }, 10000).unref();
+
   process.on('exit', stop);
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
@@ -209,7 +237,7 @@ export function startSlotMonitor({ rootDir, dataDir = join(rootDir, 'data'), por
   });
 
   // Give the server a moment to accept the monitor's first report
-  setTimeout(() => ensureBrowser().then(launch), 2000).unref();
+  setTimeout(() => ensureBrowser().then(() => launch()), 2000).unref();
 }
 
 function readLockPid(file) {
