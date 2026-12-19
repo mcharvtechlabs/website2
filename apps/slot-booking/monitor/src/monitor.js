@@ -237,16 +237,67 @@ async function sendEmail(subject, text, { attachments = [], html, to = cfg.to } 
 
 // ---------- browser ----------
 /** Server mode: Playwright's own headless Chromium (no installed Chrome needed). */
+// Server mode tries these browser setups in turn; after a crash the next one is used, a working one is kept.
+const BASE_ARGS = ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-blink-features=AutomationControlled',
+  '--disable-gpu', '--disable-extensions', '--disable-background-networking', '--disable-default-apps', '--mute-audio', '--no-first-run'];
+function puppeteerChrome() { // full Chrome downloaded for the invoice PDFs
+  const base = path.join(os.homedir(), '.cache', 'puppeteer', 'chrome');
+  try {
+    for (const v of fs.readdirSync(base).sort().reverse()) {
+      const exe = path.join(base, v, 'chrome-linux64', 'chrome');
+      if (fs.existsSync(exe)) return exe;
+    }
+  } catch { /* none */ }
+  return '';
+}
+const BROWSER_PROFILES = [
+  { name: 'lean single-process', args: [...BASE_ARGS, '--no-zygote', '--single-process', '--renderer-process-limit=1'] },
+  { name: 'multi-process', args: [...BASE_ARGS, '--renderer-process-limit=1'] },
+  { name: 'Puppeteer Chrome', exe: puppeteerChrome, args: [...BASE_ARGS, '--renderer-process-limit=1'] },
+];
+let profileIndex = 0;
+const browserLog = []; // Chromium's own output, logged when it crashes
+
 async function launchHeadless() {
   if (!SERVER_MODE) return chromium.launch({ channel: 'chrome', headless: true });
-  return chromium.launch({
+  let p = BROWSER_PROFILES[profileIndex % BROWSER_PROFILES.length];
+  let exe = cfg.chromePath || (p.exe ? p.exe() : '');
+  if (p.exe && !exe) { profileIndex++; p = BROWSER_PROFILES[profileIndex % BROWSER_PROFILES.length]; exe = cfg.chromePath || ''; }
+  browserLog.length = 0;
+  const browser = await chromium.launch({
     headless: true,
-    executablePath: cfg.chromePath || undefined,
-    // Lean settings for shared hosting (limited memory and number of processes)
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-blink-features=AutomationControlled',
-      '--disable-gpu', '--no-zygote', '--single-process', '--renderer-process-limit=1', '--disable-extensions',
-      '--disable-background-networking', '--disable-default-apps', '--mute-audio', '--no-first-run'],
+    executablePath: exe || undefined,
+    args: p.args,
+    logger: { isEnabled: (name) => name === 'browser', log: (name, sev, msg) => { browserLog.push(String(msg).slice(0, 300)); if (browserLog.length > 40) browserLog.shift(); } },
   });
+  browser.__profile = p.name;
+  browser.on('disconnected', () => { browser.__gone = true; });
+  return browser;
+}
+
+/** After "Target page, context or browser has been closed": log why, and use the next browser setup next time. */
+function browserCrashed(browser, where) {
+  const name = browser?.__profile || BROWSER_PROFILES[profileIndex % BROWSER_PROFILES.length].name;
+  const lines = browserLog.filter((l) => /error|fatal|crash|kill|memory|resource|signal|abort|fail/i.test(l)).slice(-8);
+  log(`Browser (${name}) crashed during ${where}${lines.length ? ':' : ' (no error output)'}`);
+  for (const l of lines) log(`   ${l}`);
+  profileIndex++;
+  log(`Next attempt uses: ${BROWSER_PROFILES[profileIndex % BROWSER_PROFILES.length].name}`);
+}
+const isCrash = (e) => /Target page, context or browser has been closed|Browser closed|browser has disconnected|crashed/i.test(String(e?.message || e));
+
+/** Logged once at start in server mode: what the host allows us. */
+function logEnvironment() {
+  const mb = (n) => `${Math.round(n / 1048576)} MB`;
+  log(`Server: ${os.cpus().length} CPU, memory ${mb(os.freemem())} free of ${mb(os.totalmem())}`);
+  for (const f of ['/sys/fs/cgroup/memory.max', '/sys/fs/cgroup/memory/memory.limit_in_bytes', '/sys/fs/cgroup/pids.max']) {
+    try { const v = fs.readFileSync(f, 'utf8').trim(); log(`   ${f.split('/').slice(-1)[0]}: ${/^\d+$/.test(v) && Number(v) > 1e6 ? mb(Number(v)) : v}`); } catch { /* not available */ }
+  }
+  try {
+    const out = require('child_process').execSync('ulimit -u; ulimit -v', { shell: '/bin/sh', timeout: 3000 }).toString().trim().split('\n');
+    log(`   max processes: ${out[0]}, max virtual memory: ${out[1]}`);
+  } catch { /* not available */ }
+  log(`   Puppeteer Chrome: ${puppeteerChrome() || 'not found'}`);
 }
 
 // ---------- branded alert (email body + attached image) ----------
@@ -443,14 +494,18 @@ async function checkOnce() {
       await page.screenshot({ path: path.join(SHOT_DIR, `debug-${Date.now()}.png`), fullPage: true });
     }
     if (SERVER_MODE) { // keep the refreshed sign-in for the next check
+      profileIndex = profileIndex % BROWSER_PROFILES.length; // this setup works: keep it
       const tmp = `${SESSION_FILE}.tmp`;
       await context.storageState({ path: tmp });
       fs.renameSync(tmp, SESSION_FILE);
     }
     return { status: found ? 'found' : 'none', slots, url: page.url() };
+  } catch (e) {
+    if (SERVER_MODE && isCrash(e)) browserCrashed(browser, 'a check');
+    throw e;
   } finally {
-    await context.close();
-    if (browser) await browser.close();
+    await context.close().catch(() => {});
+    if (browser) await browser.close().catch(() => {});
   }
 }
 
@@ -680,6 +735,13 @@ async function loginSendCode(email) {
     const emailBox = page.locator('#login-email, input[type=email]').first();
     await emailBox.waitFor({ state: 'visible', timeout: 20000 });
     await emailBox.fill(email);
+    // "Send code" stays disabled until the Cloudflare check on the page passes
+    setLogin('working', 'Waiting for the Cloudflare check on the Testi sign-in page…', { email });
+    const passed = await page.waitForFunction(() => {
+      const b = [...document.querySelectorAll('button')].find((x) => /send code/i.test(x.innerText));
+      return b && !b.disabled && b.getAttribute('aria-disabled') !== 'true';
+    }, null, { timeout: 45000 }).then(() => true).catch(() => false);
+    if (!passed) throw new Error("Testi's Cloudflare check did not pass for the server's browser, so Send code stayed disabled. Use npm run export-session on your PC instead.");
     await page.getByRole('button', { name: /send code/i }).first().click();
     // The page then asks for the code
     await page.waitForFunction(() => /code/i.test(document.body.innerText) && [...document.querySelectorAll('input')].some((i) => i.offsetParent && i.type !== 'email'),
@@ -689,6 +751,7 @@ async function loginSendCode(email) {
     loginSession = { browser, context, page, email, timer: setTimeout(() => { closeLoginSession(); setLogin('idle', 'Sign-in timed out (no code entered within 10 minutes)'); fastReporting(false); }, LOGIN_TIMEOUT_MS) };
     setLogin('code-sent', `Testi has emailed a 6-digit code to ${email}. Enter it here.`, { email });
   } catch (e) {
+    if (isCrash(e)) browserCrashed(browser, 'the Testi sign-in');
     if (!loginSession) await browser.close().catch(() => {});
     throw e;
   }
@@ -706,7 +769,8 @@ async function loginEnterCode(code) {
   // Some pages submit by themselves; otherwise press the button
   await page.waitForTimeout(1500);
   if (/\/login/i.test(new URL(page.url()).pathname)) {
-    const btn = page.getByRole('button', { name: /verify|sign in|log in|continue|submit/i }).first();
+    const btn = page.getByRole('button', { name: /verify|continue|sign in|log in|submit/i }).first();
+    await page.waitForFunction(() => [...document.querySelectorAll('button')].some((x) => /verify|continue/i.test(x.innerText) && !x.disabled), null, { timeout: 5000 }).catch(() => {});
     if (await btn.count()) await btn.click().catch(() => {});
     else await page.keyboard.press('Enter').catch(() => {});
   }
@@ -774,7 +838,7 @@ function msUntilQuietEnd(now = new Date()) {
   }
   if (args.has('--once')) { await runCheck(); setState('stopped'); await heartbeat(); return; }
 
-  if (SERVER_MODE) log(`Server mode: using the uploaded Testi sign-in (${SESSION_FILE})`);
+  if (SERVER_MODE) { log(`Server mode: using the uploaded Testi sign-in (${SESSION_FILE})`); logEnvironment(); }
   log(`Monitoring ${cfg.appointmentsUrl} every ~${cfg.intervalMin} min, paused ${cfg.quietStart}-${cfg.quietEnd}. Press Ctrl+C to stop.`);
   const resuming = process.env.MONITOR_RESUME === '1';
   if (resuming) log('Resuming: only new slots will be emailed');
