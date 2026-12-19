@@ -22,6 +22,7 @@ import passport from './oauth.js';
 import { createSlotBookingRouter } from './slotBooking.js';
 import { startSlotMonitor } from './slotMonitorLauncher.js';
 import { createAppointmentsRouter } from './appointments.js';
+import { dataDir } from './dataDir.js';
 import { sendEmail } from './config/mailer.js';
 import {
   getPublicReviews,
@@ -126,10 +127,10 @@ app.use(passport.session());
 app.use(express.static(join(rootDir, 'public')));
 
 // Slot Booking admin app (monitor agent reports + admin controls)
-app.use(createSlotBookingRouter({ verifyAdmin: verifyAdminSession, dataDir: join(rootDir, 'data') }));
+app.use(createSlotBookingRouter({ verifyAdmin: verifyAdminSession, dataDir }));
 
 // Appointments app (add/edit/delete appointments, email notifications + reminders)
-app.use(createAppointmentsRouter({ verifyAdmin: verifyAdminSession, dataDir: join(rootDir, 'data'), sendEmail }));
+app.use(createAppointmentsRouter({ verifyAdmin: verifyAdminSession, dataDir, sendEmail }));
 
 // Embedded invoice API (single-process Hostinger deployment)
 process.env.INVOICE_EMBEDDED = 'true';
@@ -827,7 +828,7 @@ app.listen(PORT, () => {
 ✓ API Status: http://localhost:${PORT}/api/status
 ✓ Health Check: http://localhost:${PORT}/health
   `);
-  startSlotMonitor({ rootDir, port: PORT });
+  startSlotMonitor({ rootDir, dataDir, port: PORT });
 });
 
 // Graceful shutdown

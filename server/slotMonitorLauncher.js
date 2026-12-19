@@ -43,8 +43,7 @@ function reportLauncher(dataDir, info) {
   }
 }
 
-export function startSlotMonitor({ rootDir, port }) {
-  const dataDir = join(rootDir, 'data');
+export function startSlotMonitor({ rootDir, dataDir = join(rootDir, 'data'), port }) {
   const notStarted = (message) => {
     console.log(`[slot-monitor] Not started: ${message}`);
     reportLauncher(dataDir, { state: 'not-started', message });
@@ -112,8 +111,34 @@ export function startSlotMonitor({ rootDir, port }) {
     });
   };
 
+  // Only one monitor per data folder, even when the host runs several copies of the app
+  const lockFile = join(dataDir, 'slot-monitor.lock');
+  let haveLock = false;
+  const acquireLock = () => {
+    if (haveLock) return true;
+    try {
+      const st = fs.statSync(lockFile);
+      if (Date.now() - st.mtimeMs < ONLINE_WINDOW_MS) return false; // another copy holds it
+      fs.unlinkSync(lockFile); // stale: its owner stopped
+    } catch { /* no lock yet */ }
+    try {
+      fs.mkdirSync(dataDir, { recursive: true });
+      fs.writeFileSync(lockFile, JSON.stringify({ pid: process.pid, host: os.hostname() }), { flag: 'wx' });
+      haveLock = true;
+      setInterval(() => { try { const t = new Date(); fs.utimesSync(lockFile, t, t); } catch { /* ignore */ } }, 30000).unref();
+      return true;
+    } catch {
+      return false; // another copy took it first
+    }
+  };
+
   const launch = () => {
     if (stopping) return;
+    if (!acquireLock()) {
+      console.log(`[slot-monitor] Another copy of the website (pid ${readLockPid(lockFile)}) runs the monitor; checking again in 2 min`);
+      setTimeout(launch, RECHECK_MS).unref();
+      return;
+    }
     const other = otherMonitorOnline(dataDir);
     if (other) {
       if (!waitingLogged) {
@@ -149,6 +174,7 @@ export function startSlotMonitor({ rootDir, port }) {
   const stop = () => {
     stopping = true;
     if (child) child.kill();
+    if (haveLock) { try { fs.unlinkSync(lockFile); } catch { /* ignore */ } haveLock = false; }
   };
   process.on('exit', stop);
   process.on('SIGINT', stop);
@@ -156,6 +182,10 @@ export function startSlotMonitor({ rootDir, port }) {
 
   // Give the server a moment to accept the monitor's first report
   setTimeout(launch, 2000).unref();
+}
+
+function readLockPid(file) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')).pid; } catch { return '?'; }
 }
 
 /** The site's public address: SLOT_MONITOR_PORTAL_URL, DOMAIN, or the first https CORS_ORIGIN. */

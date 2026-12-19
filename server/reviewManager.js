@@ -4,11 +4,10 @@ import { fileURLToPath } from 'url';
 import crypto from 'crypto';
 import nodemailer from 'nodemailer';
 import dotenv from 'dotenv';
+import { dataDir } from './dataDir.js';
 
 dotenv.config();
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const dataDir = join(__dirname, '../data');
 const reviewsFile = join(dataDir, 'reviews.json');
 const invitesFile = join(dataDir, 'review-invites.json');
 

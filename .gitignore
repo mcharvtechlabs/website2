@@ -87,3 +87,6 @@ data/appointments.json.tmp
 # Testi sign-in uploaded for the server-side slot monitor
 data/slot-booking-session.json
 data/slot-booking-session.json.tmp
+
+# Runtime data folder lock
+data/slot-monitor.lock
