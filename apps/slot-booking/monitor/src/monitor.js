@@ -240,14 +240,17 @@ async function sendEmail(subject, text, { attachments = [], html, to = cfg.to } 
 // Server mode tries these browser setups in turn; after a crash the next one is used, a working one is kept.
 const BASE_ARGS = ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-blink-features=AutomationControlled',
   '--disable-gpu', '--disable-extensions', '--disable-background-networking', '--disable-default-apps', '--mute-audio', '--no-first-run'];
-function puppeteerChrome() { // full Chrome downloaded for the invoice PDFs
-  const base = path.join(os.homedir(), '.cache', 'puppeteer', 'chrome');
-  try {
-    for (const v of fs.readdirSync(base).sort().reverse()) {
-      const exe = path.join(base, v, 'chrome-linux64', 'chrome');
-      if (fs.existsSync(exe)) return exe;
-    }
-  } catch { /* none */ }
+function puppeteerChrome() { // full Chrome downloaded for the invoice PDFs (the build's home may differ from the app's)
+  const homes = [os.homedir(), process.env.HOME, (__dirname.match(/^\/home\/[^/]+/) || [])[0]].filter(Boolean);
+  for (const home of [...new Set(homes)]) {
+    const base = path.join(home, '.cache', 'puppeteer', 'chrome');
+    try {
+      for (const v of fs.readdirSync(base).sort().reverse()) {
+        const exe = path.join(base, v, 'chrome-linux64', 'chrome');
+        if (fs.existsSync(exe)) return exe;
+      }
+    } catch { /* none here */ }
+  }
   return '';
 }
 const BROWSER_PROFILES = [
@@ -278,13 +281,50 @@ async function launchHeadless() {
 /** After "Target page, context or browser has been closed": log why, and use the next browser setup next time. */
 function browserCrashed(browser, where) {
   const name = browser?.__profile || BROWSER_PROFILES[profileIndex % BROWSER_PROFILES.length].name;
-  const lines = browserLog.filter((l) => /error|fatal|crash|kill|memory|resource|signal|abort|fail/i.test(l)).slice(-8);
+  const lines = browserLog.slice(-10);
   log(`Browser (${name}) crashed during ${where}${lines.length ? ':' : ' (no error output)'}`);
   for (const l of lines) log(`   ${l}`);
   profileIndex++;
   log(`Next attempt uses: ${BROWSER_PROFILES[profileIndex % BROWSER_PROFILES.length].name}`);
 }
 const isCrash = (e) => /Target page, context or browser has been closed|Browser closed|browser has disconnected|crashed/i.test(String(e?.message || e));
+
+/** Server mode, once at start: find out whether (and with which setup) a browser can load pages on this host. */
+async function browserSelfTest() {
+  log('Browser self-test: built-in page, then example.com, then the Testi sign-in page, for each setup');
+  for (let i = 0; i < BROWSER_PROFILES.length; i++) {
+    const p = BROWSER_PROFILES[i];
+    if (p.exe && !p.exe()) { log(`   ${p.name}: skipped (not installed)`); continue; }
+    profileIndex = i;
+    let browser; let step = 'start';
+    try {
+      browser = await launchHeadless();
+      const page = await browser.newPage();
+      let pageCrashed = false;
+      page.on('crash', () => { pageCrashed = true; });
+      step = 'built-in page';
+      await page.setContent('<h1>ok</h1>');
+      step = 'example.com';
+      await page.goto('https://example.com', { waitUntil: 'load', timeout: 30000 });
+      await page.waitForTimeout(1500);
+      step = 'Testi sign-in page';
+      await page.goto(cfg.loginUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
+      await page.waitForTimeout(4000);
+      const title = await page.title();
+      log(`   ${p.name}: OK (Testi page title "${title}") - using this setup`);
+      await browser.close().catch(() => {});
+      return true;
+    } catch (e) {
+      const what = browser && !browser.isConnected() ? 'the whole browser exited' : 'the page crashed or failed';
+      log(`   ${p.name}: FAILED at "${step}" (${what}): ${String(e.message).split('\n')[0].slice(0, 160)}`);
+      for (const l of browserLog.slice(-8)) log(`      ${l}`);
+      if (browser) await browser.close().catch(() => {});
+    }
+  }
+  profileIndex = 0;
+  log('Browser self-test: no setup could load the pages on this server');
+  return false;
+}
 
 /** Logged once at start in server mode: what the host allows us. */
 function logEnvironment() {
@@ -838,7 +878,7 @@ function msUntilQuietEnd(now = new Date()) {
   }
   if (args.has('--once')) { await runCheck(); setState('stopped'); await heartbeat(); return; }
 
-  if (SERVER_MODE) { log(`Server mode: using the uploaded Testi sign-in (${SESSION_FILE})`); logEnvironment(); }
+  if (SERVER_MODE) { log(`Server mode: using the uploaded Testi sign-in (${SESSION_FILE})`); logEnvironment(); await browserSelfTest(); }
   log(`Monitoring ${cfg.appointmentsUrl} every ~${cfg.intervalMin} min, paused ${cfg.quietStart}-${cfg.quietEnd}. Press Ctrl+C to stop.`);
   const resuming = process.env.MONITOR_RESUME === '1';
   if (resuming) log('Resuming: only new slots will be emailed');
