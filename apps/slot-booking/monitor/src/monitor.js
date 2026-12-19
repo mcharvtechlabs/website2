@@ -240,7 +240,10 @@ async function launchHeadless() {
   return chromium.launch({
     headless: true,
     executablePath: cfg.chromePath || undefined,
-    args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-blink-features=AutomationControlled'],
+    // Lean settings for shared hosting (limited memory and number of processes)
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-blink-features=AutomationControlled',
+      '--disable-gpu', '--no-zygote', '--single-process', '--renderer-process-limit=1', '--disable-extensions',
+      '--disable-background-networking', '--disable-default-apps', '--mute-audio', '--no-first-run'],
   });
 }
 
@@ -385,6 +388,8 @@ async function checkOnce() {
     // A normal Chrome user agent (the headless one says "HeadlessChrome")
     const ua = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${browser.version().split('.')[0]}.0.0.0 Safari/537.36`;
     context = await browser.newContext({ storageState: SESSION_FILE, viewport: { width: 1280, height: 900 }, userAgent: ua, locale: 'en-GB', timezoneId: 'Europe/London' });
+      // Only text is read: skip images, fonts and media to save memory
+      await context.route('**/*', (route) => (['image', 'media', 'font'].includes(route.request().resourceType()) ? route.abort() : route.continue()));
     } catch (e) { await browser.close(); throw e; }
   } else try {
     context = await chromium.launchPersistentContext(cfg.profileDir, {
@@ -401,6 +406,7 @@ async function checkOnce() {
 
   try {
     const page = context.pages()[0] || await context.newPage();
+    page.on('crash', () => log('The browser page crashed (often too little memory on the server)'));
     log(`Opening ${cfg.appointmentsUrl}`);
     await page.goto(cfg.appointmentsUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
     await page.waitForLoadState('networkidle', { timeout: 20000 }).catch(() => {});
