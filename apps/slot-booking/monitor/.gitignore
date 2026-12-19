@@ -5,3 +5,5 @@ screenshots/
 chrome-profile/
 portal-settings.json
 .testers-dynamic/
+session.json
+session.json.tmp

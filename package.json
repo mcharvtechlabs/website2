@@ -21,7 +21,7 @@
     "build:report": "echo \"Report builder not available\"",
     "lint": "echo \"Linting skipped\"",
     "test": "echo \"No tests configured yet\"",
-    "postinstall": "npx puppeteer browsers install chrome"
+    "postinstall": "npx puppeteer browsers install chrome && (npx playwright-core install --only-shell chromium || echo Playwright browser install skipped)"
   },
   "keywords": [
     "invoice",
@@ -48,6 +48,7 @@
     "passport-google-oauth20": "^2.0.0",
     "passport-linkedin-oauth2": "^2.0.0",
     "pdfkit": "^0.13.0",
+    "playwright-core": "1.66.1",
     "puppeteer": "^24.31.0"
   },
   "devDependencies": {

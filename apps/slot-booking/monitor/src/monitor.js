@@ -13,13 +13,22 @@
  *   npm run once         a single check
  *   npm run debug        a single check with the browser visible
  *   npm run test-email   send a test email
+ *   npm run export-session   upload this PC's Testi sign-in to the website (for server mode)
+ *
+ * Server mode (MONITOR_MODE=server, used on the live host): no Chrome profile or
+ * login window. It uses headless Chromium with the sign-in uploaded by
+ * "npm run export-session" (SESSION_FILE) and saves the refreshed sign-in after
+ * every check. When Testi signs it out, it emails you to export again.
  */
-require('dotenv').config();
+// Server mode gets all settings from the website's environment: never read a local .env there
+const ENV_FILE = (process.env.MONITOR_MODE || '').trim().toLowerCase() !== 'server';
+if (ENV_FILE) require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { spawn } = require('child_process');
-const { chromium } = require('playwright');
+// "playwright" when installed in this folder; "playwright-core" from the website's packages on the live host
+const { chromium } = (() => { try { return require('playwright'); } catch { return require('playwright-core'); } })();
 const nodemailer = require('nodemailer');
 
 const args = new Set(process.argv.slice(2));
@@ -27,6 +36,8 @@ const ROOT = path.join(__dirname, '..');
 const STATE_FILE = path.join(ROOT, 'state.json');
 const SHOT_DIR = path.join(ROOT, 'screenshots');
 const REMOTE_FILE = path.join(ROOT, 'portal-settings.json'); // last settings received from the admin panel
+const SERVER_MODE = (process.env.MONITOR_MODE || '').trim().toLowerCase() === 'server';
+const SESSION_FILE = (process.env.SESSION_FILE || '').trim() || path.join(ROOT, 'session.json');
 
 // Matches a slot line such as "Monday 17 May 2027 8:00am"
 const DEFAULT_PATTERN = String.raw`^(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day\s+\d{1,2}\s+[A-Za-z]+\s+\d{4}\s+\d{1,2}:\d{2}\s*(am|pm)$`;
@@ -38,7 +49,7 @@ let remote = (() => { try { return JSON.parse(fs.readFileSync(REMOTE_FILE, 'utf8
 
 // Re-read .env before every check, so edits apply without a restart
 function loadConfig() {
-  require('dotenv').config({ override: true, quiet: true });
+  if (ENV_FILE) require('dotenv').config({ override: true, quiet: true });
   return applyRemote({
   loginUrl: env('LOGIN_URL', 'https://testi.app/login'),
   appointmentsUrl: env('APPOINTMENTS_URL', 'https://testi.app/app'),
@@ -54,14 +65,14 @@ function loadConfig() {
   alertOnStart: bool('ALERT_ON_START', 'true'),
   quietStart: env('QUIET_START', '23:58'), // no checks from this time...
   quietEnd: env('QUIET_END', '06:00'),     // ...until this time (local time, 24h)
-  autoOpenLogin: bool('AUTO_OPEN_LOGIN', 'true'),
+  autoOpenLogin: bool('AUTO_OPEN_LOGIN', 'true') && !SERVER_MODE,
   smtp: {
     host: env('SMTP_HOST'),
     port: Number(env('SMTP_PORT', '465')),
     secure: bool('SMTP_SECURE', 'true'),
     auth: { user: env('SMTP_USER'), pass: env('SMTP_PASS') },
   },
-  from: env('EMAIL_FROM') || env('SMTP_USER'),
+  from: env('EMAIL_FROM') || env('MAIL_FROM') || env('SMTP_USER'),
   to: env('EMAIL_TO'),
   adminTo: env('ADMIN_EMAIL') || env('EMAIL_TO'), // sign-in / failure notices
   brand: env('COMPANY_NAME', 'Mcharv Techlabs Private Limited'),
@@ -107,7 +118,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function validate() {
   const missing = [];
   for (const [k, v] of [['SMTP_HOST', cfg.smtp.host], ['SMTP_USER', cfg.smtp.auth.user],
-    ['SMTP_PASS', cfg.smtp.auth.pass], ['EMAIL_TO', cfg.to]]) if (!v) missing.push(k);
+    ['SMTP_PASS', cfg.smtp.auth.pass]]) if (!v) missing.push(k);
+  // Recipients can come from the admin panel instead of .env
+  if (!cfg.to && !(cfg.portalUrl && cfg.portalToken)) missing.push('EMAIL_TO');
+  else if (!cfg.to) log('No EMAIL_TO yet: set "Alert recipients" in the admin panel');
   if (missing.length) {
     console.error('Missing settings in .env: ' + missing.join(', '));
     process.exit(1);
@@ -121,7 +135,7 @@ const saveState = (s) => fs.writeFileSync(STATE_FILE, JSON.stringify(s, null, 2)
 // ---------- website admin panel (SLOT BOOKING) ----------
 const agent = {
   state: 'starting', nextCheckAt: null, slots: [], lastStatus: null, lastCheck: null,
-  consecutiveErrors: 0, startedAt: new Date().toISOString(), host: os.hostname(),
+  consecutiveErrors: 0, startedAt: new Date().toISOString(), host: os.hostname(), mode: SERVER_MODE ? 'server' : 'pc',
 };
 const pendingAlerts = [];
 let wake = null;               // resolves the current wait early
@@ -198,6 +212,17 @@ async function sendEmail(subject, text, { attachments = [], html, to = cfg.to } 
   log(`Email sent to ${to}: ${subject}`);
 }
 
+// ---------- browser ----------
+/** Server mode: Playwright's own headless Chromium (no installed Chrome needed). */
+async function launchHeadless() {
+  if (!SERVER_MODE) return chromium.launch({ channel: 'chrome', headless: true });
+  return chromium.launch({
+    headless: true,
+    executablePath: cfg.chromePath || undefined,
+    args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-blink-features=AutomationControlled'],
+  });
+}
+
 // ---------- branded alert (email body + attached image) ----------
 const splitSlot = (x) => {
   const i = x.indexOf(': ');
@@ -245,7 +270,7 @@ function slotCardHtml(slots, seen) {
 async function renderSlotCard(slots, seen) {
   fs.mkdirSync(SHOT_DIR, { recursive: true });
   const file = path.join(SHOT_DIR, `mcharv-slots-${Date.now()}.png`);
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await launchHeadless();
   try {
     const page = await browser.newPage({ viewport: { width: 720, height: 400 }, deviceScaleFactor: 2 });
     await page.setContent(`<body style="margin:0;padding:24px;background:#f0f2f7">${slotCardHtml(slots, seen)}</body>`);
@@ -331,7 +356,16 @@ function slotsFromText(bodyText) {
 // ---------- the check ----------
 async function checkOnce() {
   let context;
-  try {
+  let browser;
+  if (SERVER_MODE) {
+    if (!fs.existsSync(SESSION_FILE)) return { status: 'no-session', url: '' };
+    browser = await launchHeadless();
+    try {
+    // A normal Chrome user agent (the headless one says "HeadlessChrome")
+    const ua = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${browser.version().split('.')[0]}.0.0.0 Safari/537.36`;
+    context = await browser.newContext({ storageState: SESSION_FILE, viewport: { width: 1280, height: 900 }, userAgent: ua, locale: 'en-GB', timezoneId: 'Europe/London' });
+    } catch (e) { await browser.close(); throw e; }
+  } else try {
     context = await chromium.launchPersistentContext(cfg.profileDir, {
       channel: 'chrome', // the installed Chrome, so it can read the saved sign-in
       headless: cfg.headless,
@@ -350,6 +384,13 @@ async function checkOnce() {
     await page.goto(cfg.appointmentsUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
     await page.waitForLoadState('networkidle', { timeout: 20000 }).catch(() => {});
     await page.waitForTimeout(2500); // let the app render
+    // Slow loads: give the slot list up to 15s more to appear (a page with no slots just waits it out)
+    if (cfg.apptPattern) {
+      await page.waitForFunction(({ p, none }) => {
+        const t = document.body ? document.body.innerText : '';
+        return new RegExp(p, 'im').test(t) || (none && t.toLowerCase().includes(none.toLowerCase()));
+      }, { p: cfg.apptPattern, none: cfg.noApptText }, { timeout: 15000 }).catch(() => {});
+    }
 
     const title = await page.title();
     const bodyText = await page.locator('body').innerText().catch(() => '');
@@ -372,9 +413,15 @@ async function checkOnce() {
       fs.mkdirSync(SHOT_DIR, { recursive: true });
       await page.screenshot({ path: path.join(SHOT_DIR, `debug-${Date.now()}.png`), fullPage: true });
     }
+    if (SERVER_MODE) { // keep the refreshed sign-in for the next check
+      const tmp = `${SESSION_FILE}.tmp`;
+      await context.storageState({ path: tmp });
+      fs.renameSync(tmp, SESSION_FILE);
+    }
     return { status: found ? 'found' : 'none', slots, url: page.url() };
   } finally {
     await context.close();
+    if (browser) await browser.close();
   }
 }
 
@@ -387,9 +434,26 @@ async function runCheck() {
     state.consecutiveErrors = 0;
     state.lastStatus = r.status === 'none' ? 'No slots listed right now'
       : r.status === 'found' ? `${r.slots.length} slot(s) listed`
-        : r.status === 'logged-out' ? 'Testi sign-in has expired: please sign in again' : 'Blocked by Cloudflare';
+        : r.status === 'logged-out' ? 'Testi sign-in has expired: please sign in again'
+          : r.status === 'no-session' ? 'No Testi sign-in on the server yet: run "npm run export-session" on your PC' : 'Blocked by Cloudflare';
 
-    if (r.status === 'logged-out') {
+    if (SERVER_MODE && (r.status === 'logged-out' || r.status === 'no-session')) {
+      log(r.status === 'no-session' ? 'No Testi sign-in uploaded yet. On your PC run: npm run export-session' : 'Testi signed the server out. On your PC sign in again (npm run login), then run: npm run export-session');
+      if (!state.loggedOutNotified) {
+        await sendEmail(`${cfg.brandShort} monitor: Testi sign-in needed on the server`,
+          `The server monitor ${r.status === 'no-session' ? 'has no Testi sign-in yet' : `was signed out of Testi at ${new Date().toLocaleString()}`}, so checks are paused.\n\n`
+          + 'On your PC, in Website2:\n  1. npm run login --prefix apps/slot-booking/monitor   (only if Testi asks you to sign in)\n'
+          + '  2. npm run export-session --prefix apps/slot-booking/monitor\n\nChecks resume by themselves once the sign-in is uploaded.',
+          { to: cfg.adminTo }).catch((e) => log('Email failed:', e.message));
+        state.loggedOutNotified = true;
+      }
+      saveState(state);
+      setState('login-needed');
+      agent.lastStatus = state.lastStatus;
+      heartbeat();
+      if (await waitForNewSession()) state.loggedOutNotified = false; // new sign-in: email again if it also fails
+      state.needsLogin = true;
+    } else if (r.status === 'logged-out') {
       log('Session expired: you need to sign in again.');
       if (!state.loggedOutNotified) {
         await sendEmail(`${cfg.brandShort} monitor: please sign in to Testi again`,
@@ -473,6 +537,62 @@ async function sendStartedEmail(state) {
   }
 }
 
+// ---------- server mode: sign-in handover ----------
+const mtime = (f) => { try { return fs.statSync(f).mtimeMs; } catch { return 0; } };
+
+/** Server mode: wait until a new sign-in is uploaded (or a check is requested from the admin panel). */
+async function waitForNewSession() {
+  const before = mtime(SESSION_FILE);
+  while (mtime(SESSION_FILE) === before && !checkNowRequested) await waitFor(60000);
+  const fresh = mtime(SESSION_FILE) !== before;
+  if (fresh) log('New Testi sign-in received');
+  return fresh;
+}
+
+/** PC: copy the signed-in Testi session from the Chrome profile and upload it to the website. */
+async function exportSession() {
+  if (!cfg.portalUrl || !cfg.portalToken) throw new Error('Set PORTAL_URL and SLOT_AGENT_TOKEN in .env first');
+  if (!fs.existsSync(cfg.profileDir)) throw new Error('No saved sign-in yet. Run: npm run login');
+  log('Reading the Testi sign-in from the Chrome profile...');
+  let context;
+  try {
+    context = await chromium.launchPersistentContext(cfg.profileDir, { channel: 'chrome', headless: true });
+  } catch (e) {
+    if (/ProcessSingleton|already in use|lock/i.test(e.message)) throw new Error('The Chrome profile is in use: stop the monitor / close the Testi Chrome window, then try again.');
+    throw e;
+  }
+  let state;
+  try {
+    const page = context.pages()[0] || await context.newPage();
+    await page.goto(cfg.appointmentsUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
+    await page.waitForLoadState('networkidle', { timeout: 20000 }).catch(() => {});
+    await page.waitForTimeout(2500);
+    const body = await page.locator('body').innerText().catch(() => '');
+    if (/\/login/i.test(new URL(page.url()).pathname) || (cfg.loginMarker && body.includes(cfg.loginMarker))) {
+      throw new Error('This PC is signed out of Testi. Run: npm run login, sign in, close Chrome, then export again.');
+    }
+    // Only Testi's own cookies/storage: never upload the Google account sign-in
+    const site = new URL(cfg.appointmentsUrl).hostname.split('.').slice(-2).join('.');
+    const ours = (host) => { host = host.replace(/^\./, ''); return host === site || host.endsWith(`.${site}`); };
+    const full = await context.storageState();
+    state = {
+      cookies: full.cookies.filter((c) => ours(c.domain)),
+      origins: full.origins.filter((o) => ours(new URL(o.origin).hostname)),
+    };
+    if (!state.cookies.length && !state.origins.length) throw new Error(`No ${site} sign-in found in the Chrome profile`);
+  } finally {
+    await context.close();
+  }
+  const res = await fetch(new URL('/api/slot-booking/agent/session', cfg.portalUrl), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.portalToken}` },
+    body: JSON.stringify({ storageState: state, host: os.hostname() }),
+    signal: AbortSignal.timeout(30000),
+  });
+  if (!res.ok) throw new Error(`Upload failed: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
+  log(`Testi sign-in uploaded to ${cfg.portalUrl} (${state.cookies.length} ${new URL(cfg.appointmentsUrl).hostname} cookies; Google sign-in not included). The server monitor will use it from its next check.`);
+}
+
 // ---------- quiet hours ----------
 const toMin = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + (m || 0); };
 
@@ -494,6 +614,7 @@ function msUntilQuietEnd(now = new Date()) {
 // ---------- main ----------
 (async () => {
   if (args.has('--login')) { await openLoginWindow(); return; }
+  if (args.has('--export-session')) { await exportSession(); return; }
   if (args.has('--preview-card')) { // render the branded image only, no email
     const file = await renderSlotCard(['Greenham: Monday 17 May 2027 8:00am', 'Greenham: Wednesday 19 May 2027 2:22pm',
       'Greenham: Monday 24 May 2027 8:00am'], new Set(['Greenham: Monday 24 May 2027 8:00am']));
@@ -512,12 +633,13 @@ function msUntilQuietEnd(now = new Date()) {
   }
 
   validate();
-  if (!fs.existsSync(cfg.profileDir)) {
+  if (!SERVER_MODE && !fs.existsSync(cfg.profileDir)) {
     log('No saved sign-in yet. Opening the login window first.');
     await openLoginWindow();
   }
   if (args.has('--once')) { await runCheck(); setState('stopped'); await heartbeat(); return; }
 
+  if (SERVER_MODE) log(`Server mode: using the uploaded Testi sign-in (${SESSION_FILE})`);
   log(`Monitoring ${cfg.appointmentsUrl} every ~${cfg.intervalMin} min, paused ${cfg.quietStart}-${cfg.quietEnd}. Press Ctrl+C to stop.`);
   if (cfg.alertOnStart) { // forget what was emailed before, so the first check emails the current slots
     const st = loadState(); st.seenSlots = []; saveState(st);

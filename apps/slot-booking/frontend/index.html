@@ -224,16 +224,19 @@ function render() {
   renderBanner();
 
   // setup help
-  const showSetup = !seenEver || !data.agentTokenConfigured;
+  const serverNeedsSignIn = status.mode === 'server' && status.state === 'login-needed';
+  const showSetup = !seenEver || !data.agentTokenConfigured || serverNeedsSignIn;
   $('setupCard').style.display = showSetup ? '' : 'none';
   if (showSetup) {
     $('setupText').innerHTML = !data.agentTokenConfigured
       ? `<p>The website server has no <code>SLOT_AGENT_TOKEN</code>. Add a long random value to the server's <code>.env</code> and restart it.</p>`
-      : `<ol>
-          <li>In the monitor folder's <code>.env</code>, set <code>PORTAL_URL=${esc(location.origin)}</code></li>
-          <li>Set <code>SLOT_AGENT_TOKEN</code> to the same value as on this server</li>
-          <li>Run <code>npm start</code> in the monitor folder</li>
-        </ol>`;
+      : `<p><b>Run the monitor on this server</b> (always on):</p>
+        <ol>
+          <li>On this server set <code>SLOT_AGENT_TOKEN</code> and <code>SLOT_MONITOR_AUTOSTART=true</code>, then restart the website</li>
+          <li>On your PC, in the monitor folder's <code>.env</code>, set <code>PORTAL_URL=${esc(location.origin)}</code> and the same <code>SLOT_AGENT_TOKEN</code></li>
+          <li>On your PC run <code>npm run export-session</code> in the monitor folder (run <code>npm run login</code> first if Testi asks you to sign in)${data.sessionUploadedAt ? ` · last uploaded ${esc(ago(data.sessionUploadedAt))}` : ''}</li>
+        </ol>
+        <p style="margin-top:.6rem"><b>Or run it on your PC:</b> do step 2, then <code>npm start</code> in the monitor folder.</p>`;
   }
   renderRest();
 }
@@ -244,13 +247,13 @@ function renderBanner() {
   const seenEver = !!status.lastSeen;
   let icon = '⏳', title = 'Waiting for the monitor', detail = '';
   if (!seenEver) { icon = '🔌'; title = 'Monitor not connected yet'; detail = 'Follow the steps below on the PC that runs the monitor.'; }
-  else if (!online && !['login-needed', 'stopped'].includes(status.state)) { icon = '⚠️'; title = 'Monitor is offline'; detail = `Last report ${ago(status.lastSeen)}. Check that "npm start" is still running on the monitor PC.`; }
+  else if (!online && !['login-needed', 'stopped'].includes(status.state)) { icon = '⚠️'; title = 'Monitor is offline'; detail = status.mode === 'server' ? `Last report ${ago(status.lastSeen)}. The server monitor restarts by itself; if this stays, restart the website.` : `Last report ${ago(status.lastSeen)}. Check that "npm start" is still running on the monitor PC.`; }
   else if (status.state === 'stopped') { icon = '⏹️'; title = 'Monitor stopped'; detail = `Stopped ${ago(status.lastSeen)}. Run "npm start" on the monitor PC to start it again.`; }
-  else if (status.state === 'login-needed') { icon = '🔑'; title = 'Testi sign-in needed'; detail = 'A Chrome window is open on the monitor PC. Sign in with Google there and close the window.'; }
+  else if (status.state === 'login-needed') { icon = '🔑'; title = 'Testi sign-in needed'; detail = status.mode === 'server' ? 'On your PC run "npm run export-session" in the monitor folder (and "npm run login" first if Testi asks you to sign in). Checks resume by themselves.' : 'A Chrome window is open on the monitor PC. Sign in with Google there and close the window.'; }
   else if (settings.paused || status.state === 'paused') { icon = '⏸️'; title = 'Paused'; detail = 'No checks are running. Press Resume to start again.'; }
   else if (status.state === 'quiet') { icon = '🌙'; title = `Night pause until ${settings.quietEnd}`; detail = `No checks between ${settings.quietStart} and ${settings.quietEnd}.`; }
   else if (status.state === 'checking') { icon = '🔎'; title = 'Checking Testi now…'; }
-  else if (status.state === 'waiting') { icon = '✅'; title = `Running · next check in ${until(status.nextCheckAt)}`; detail = status.lastStatus ? `Last result: ${status.lastStatus}` : ''; }
+  else if (status.state === 'waiting') { icon = '✅'; title = `Running${status.mode === 'server' ? ' on the server' : status.host ? ` on ${status.host}` : ''} · next check in ${until(status.nextCheckAt)}`; detail = status.lastStatus ? `Last result: ${status.lastStatus}` : ''; }
   else if (status.state) { title = status.state; }
   if (pendingCommands.checkNow) detail = 'Check requested; the monitor will run it within ~30 seconds. ' + detail;
   $('stateIcon').textContent = icon; $('stateTitle').textContent = title; $('stateDetail').textContent = detail;

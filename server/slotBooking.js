@@ -7,6 +7,7 @@
  * picks up on its next report.
  *
  *   POST /api/slot-booking/agent/report      monitor -> server (Bearer token)
+ *   POST /api/slot-booking/agent/session     PC -> server: Testi sign-in for the server-side monitor (Bearer token)
  *   GET  /api/admin/slot-booking             admin: everything
  *   PUT  /api/admin/slot-booking/settings    admin: save settings
  *   POST /api/admin/slot-booking/command     admin: pause | resume | check-now
@@ -38,6 +39,7 @@ const DEFAULT_SETTINGS = {
 export function createSlotBookingRouter({ verifyAdmin, dataDir }) {
   const router = express.Router();
   const file = join(dataDir, 'slot-booking.json');
+  const sessionFile = join(dataDir, 'slot-booking-session.json'); // read by the monitor in server mode
 
   const load = () => {
     try {
@@ -144,6 +146,24 @@ export function createSlotBookingRouter({ verifyAdmin, dataDir }) {
     res.json({ settings: d.settings, commands });
   });
 
+  // The PC exports its Testi sign-in (cookies + local storage) so the monitor can run on this server
+  router.post('/api/slot-booking/agent/session', requireAgent, (req, res) => {
+    const st = req.body?.storageState;
+    if (!st || !Array.isArray(st.cookies) || !Array.isArray(st.origins)) {
+      return res.status(400).json({ error: 'storageState with cookies and origins is required' });
+    }
+    fs.mkdirSync(dataDir, { recursive: true });
+    const tmp = `${sessionFile}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify({ cookies: st.cookies, origins: st.origins }), { mode: 0o600 });
+    fs.renameSync(tmp, sessionFile);
+    const d = load();
+    d.sessionUploadedAt = new Date().toISOString();
+    d.sessionFrom = String(req.body?.host || '').slice(0, 100);
+    d.log = [...d.log, { t: new Date().toLocaleString(), m: `Testi sign-in uploaded${d.sessionFrom ? ` from ${d.sessionFrom}` : ''} for the server monitor` }].slice(-MAX_LOG);
+    save(d);
+    res.json({ ok: true, cookies: st.cookies.length });
+  });
+
   // ---------- admin ----------
   router.get('/api/admin/slot-booking', requireAdmin, (req, res) => {
     const d = load();
@@ -154,7 +174,9 @@ export function createSlotBookingRouter({ verifyAdmin, dataDir }) {
       alerts: d.alerts,
       log: d.log.slice(-150),
       pendingCommands: d.commands,
-      agentTokenConfigured: !!process.env.SLOT_AGENT_TOKEN
+      agentTokenConfigured: !!process.env.SLOT_AGENT_TOKEN,
+      sessionUploadedAt: d.sessionUploadedAt || null,
+      serverSession: fs.existsSync(sessionFile)
     });
   });
 

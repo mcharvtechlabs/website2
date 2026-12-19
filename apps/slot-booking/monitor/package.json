@@ -10,7 +10,8 @@
     "once": "node src/monitor.js --once",
     "debug": "node src/monitor.js --once --headed",
     "test-email": "node src/monitor.js --test-email",
-    "sample-alert": "node src/monitor.js --test-email --sample"
+    "sample-alert": "node src/monitor.js --test-email --sample",
+    "export-session": "node src/monitor.js --export-session"
   },
   "dependencies": {
     "dotenv": "^16.4.5",
