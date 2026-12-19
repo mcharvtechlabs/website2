@@ -28,32 +28,43 @@ const ONLINE_WINDOW_MS = 90 * 1000;
 const STABLE_RUN_MS = 5 * 60 * 1000; // a run this long resets the restart backoff
 const RECHECK_MS = 2 * 60 * 1000;
 
+/** Shown on the admin page (Slot Booking), so problems are visible without server logs. */
+function reportLauncher(dataDir, info) {
+  const file = join(dataDir, 'slot-booking.json');
+  try {
+    let d = {};
+    try { d = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* new file */ }
+    d.launcher = { ...info, host: os.hostname(), at: new Date().toISOString() };
+    fs.mkdirSync(dataDir, { recursive: true });
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify(d, null, 2));
+    fs.renameSync(`${file}.tmp`, file);
+  } catch (e) {
+    console.error('[slot-monitor] Could not record launcher status:', e.message);
+  }
+}
+
 export function startSlotMonitor({ rootDir, port }) {
+  const dataDir = join(rootDir, 'data');
+  const notStarted = (message) => {
+    console.log(`[slot-monitor] Not started: ${message}`);
+    reportLauncher(dataDir, { state: 'not-started', message });
+  };
   const autostart = (process.env.SLOT_MONITOR_AUTOSTART || '').trim().toLowerCase();
   const production = process.env.NODE_ENV === 'production';
-  if (autostart === 'false') return;
+  if (autostart === 'false') return notStarted('SLOT_MONITOR_AUTOSTART is false');
   if (production && autostart !== 'true') {
-    console.log('[slot-monitor] Not started in production (set SLOT_MONITOR_AUTOSTART=true to run it on this server)');
-    return;
+    return notStarted(`SLOT_MONITOR_AUTOSTART is "${autostart}" on this server; set it to true and restart to run the monitor here`);
   }
   const modeSetting = (process.env.SLOT_MONITOR_MODE || '').trim().toLowerCase();
   const serverMode = modeSetting ? modeSetting === 'server' : production;
 
   const dir = resolve(rootDir, (process.env.SLOT_MONITOR_DIR || '').trim() || join('apps', 'slot-booking', 'monitor'));
   const script = join(dir, 'src', 'monitor.js');
-  if (!fs.existsSync(script)) {
-    console.log(`[slot-monitor] Not started: ${script} not found (set SLOT_MONITOR_DIR)`);
-    return;
-  }
+  if (!fs.existsSync(script)) return notStarted(`${script} not found (set SLOT_MONITOR_DIR)`);
   // The monitor needs Playwright: its own install (PC) or the website's playwright-core (server)
   const req = createRequire(script);
   const hasPlaywright = ['playwright', 'playwright-core'].some((m) => { try { req.resolve(m); return true; } catch { return false; } });
-  if (!hasPlaywright) {
-    console.log(`[slot-monitor] Not started: Playwright is not installed (run "npm install" in ${serverMode ? rootDir : dir})`);
-    return;
-  }
-
-  const dataDir = join(rootDir, 'data');
+  if (!hasPlaywright) return notStarted(`Playwright is not installed (run "npm install" in ${serverMode ? rootDir : dir}, then restart)`);
   const env = { ...process.env };
   if (serverMode) {
     // No .env of its own on the server: use the website's settings (SMTP etc.)
@@ -75,6 +86,7 @@ export function startSlotMonitor({ rootDir, port }) {
   let stopping = false;
   let delay = 5000;
   let waitingLogged = false;
+  const recent = []; // last lines the monitor printed, shown on the admin page if it stops
 
   const pipe = (stream, out) => {
     let buf = '';
@@ -82,7 +94,12 @@ export function startSlotMonitor({ rootDir, port }) {
       buf += chunk;
       const lines = buf.split(/\r?\n/);
       buf = lines.pop();
-      for (const line of lines) if (line.trim()) out.write(`[slot-monitor] ${line}\n`);
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        out.write(`[slot-monitor] ${line}\n`);
+        recent.push(line.slice(0, 300));
+        if (recent.length > 15) recent.shift();
+      }
     });
   };
 
@@ -90,7 +107,10 @@ export function startSlotMonitor({ rootDir, port }) {
     if (stopping) return;
     const other = otherMonitorOnline(dataDir);
     if (other) {
-      if (!waitingLogged) console.log(`[slot-monitor] Waiting: a monitor on ${other} is already reporting; this one starts when it stops`);
+      if (!waitingLogged) {
+        console.log(`[slot-monitor] Waiting: a monitor on ${other} is already reporting; this one starts when it stops`);
+        reportLauncher(dataDir, { state: 'waiting', message: `A monitor on ${other} is already reporting; the server monitor starts when it stops` });
+      }
       waitingLogged = true;
       setTimeout(launch, RECHECK_MS).unref();
       return;
@@ -99,14 +119,19 @@ export function startSlotMonitor({ rootDir, port }) {
     const startedAt = Date.now();
     child = spawn(process.execPath, [script], { cwd: dir, env, windowsHide: true });
     console.log(`[slot-monitor] Started in ${serverMode ? 'server' : 'PC'} mode (pid ${child.pid})`);
+    reportLauncher(dataDir, { state: 'started', mode: serverMode ? 'server' : 'pc', message: `Started in ${serverMode ? 'server' : 'PC'} mode` });
     pipe(child.stdout, process.stdout);
     pipe(child.stderr, process.stderr);
-    child.on('error', (e) => console.error(`[slot-monitor] Could not start: ${e.message}`));
+    child.on('error', (e) => {
+      console.error(`[slot-monitor] Could not start: ${e.message}`);
+      reportLauncher(dataDir, { state: 'error', message: `Could not start: ${e.message}` });
+    });
     child.on('exit', (code, signal) => {
       child = null;
       if (stopping) return;
       if (Date.now() - startedAt > STABLE_RUN_MS) delay = 5000;
       console.log(`[slot-monitor] Exited (${signal || `code ${code}`}); restarting in ${delay / 1000}s`);
+      reportLauncher(dataDir, { state: 'crashed', message: `Monitor stopped (${signal || `exit code ${code}`}); restarting in ${Math.round(delay / 1000)}s`, output: recent.slice() });
       setTimeout(launch, delay).unref();
       delay = Math.min(delay * 2, 10 * 60 * 1000);
     });

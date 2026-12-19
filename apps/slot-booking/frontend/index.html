@@ -225,10 +225,16 @@ function render() {
 
   // setup help
   const serverNeedsSignIn = status.mode === 'server' && status.state === 'login-needed';
-  const showSetup = !seenEver || !data.agentTokenConfigured || serverNeedsSignIn;
+  const L = data.launcher;
+  const launcherProblem = L && !online && ['not-started', 'crashed', 'error', 'waiting'].includes(L.state);
+  const showSetup = !seenEver || !data.agentTokenConfigured || serverNeedsSignIn || launcherProblem;
   $('setupCard').style.display = showSetup ? '' : 'none';
   if (showSetup) {
-    $('setupText').innerHTML = !data.agentTokenConfigured
+    const launcherHtml = L ? `<div style="margin-bottom:1rem;padding:.8rem 1rem;border-radius:6px;background:rgba(6,13,26,.8);border:1px solid ${launcherProblem ? 'rgba(255,107,107,.45)' : 'var(--border)'}">
+        <b>Server monitor status</b> <span class="sub">(${esc(ago(L.at))})</span><br>${esc(L.message || L.state)}
+        ${L.output && L.output.length ? `<pre class="log" style="height:auto;max-height:220px;margin-top:.6rem">${L.output.map(esc).join('\n')}</pre>` : ''}
+      </div>` : `<div style="margin-bottom:1rem" class="sub">The server has not tried to start the monitor since this version was deployed (restart the website).</div>`;
+    $('setupText').innerHTML = launcherHtml + (!data.agentTokenConfigured
       ? `<p>The website server has no <code>SLOT_AGENT_TOKEN</code>. Add a long random value to the server's <code>.env</code> and restart it.</p>`
       : `<p><b>Run the monitor on this server</b> (always on):</p>
         <ol>
@@ -236,7 +242,7 @@ function render() {
           <li>On your PC, in the monitor folder's <code>.env</code>, set <code>PORTAL_URL=${esc(location.origin)}</code> and the same <code>SLOT_AGENT_TOKEN</code></li>
           <li>On your PC run <code>npm run export-session</code> in the monitor folder (run <code>npm run login</code> first if Testi asks you to sign in)${data.sessionUploadedAt ? ` · last uploaded ${esc(ago(data.sessionUploadedAt))}` : ''}</li>
         </ol>
-        <p style="margin-top:.6rem"><b>Or run it on your PC:</b> do step 2, then <code>npm start</code> in the monitor folder.</p>`;
+        <p style="margin-top:.6rem"><b>Or run it on your PC:</b> do step 2, then <code>npm start</code> in the monitor folder.</p>`);
   }
   renderRest();
 }

@@ -176,7 +176,8 @@ export function createSlotBookingRouter({ verifyAdmin, dataDir }) {
       pendingCommands: d.commands,
       agentTokenConfigured: !!process.env.SLOT_AGENT_TOKEN,
       sessionUploadedAt: d.sessionUploadedAt || null,
-      serverSession: fs.existsSync(sessionFile)
+      serverSession: fs.existsSync(sessionFile),
+      launcher: d.launcher || null
     });
   });
 

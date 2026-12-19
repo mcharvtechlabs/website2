@@ -1,24 +1,20 @@
 import "dotenv/config";
 import nodemailer from "nodemailer";
 
-const requiredEnvironmentVariables = [
-  "SMTP_USER",
-  "SMTP_PASS"
-];
+// Accept both naming styles used in this project's environments
+const smtpUser = process.env.SMTP_USER || process.env.EMAIL_USER;
+const smtpPass = process.env.SMTP_PASS || process.env.SMTP_PASSWORD || process.env.EMAIL_PASSWORD;
 
-for (const variableName of requiredEnvironmentVariables) {
-  if (!process.env[variableName]) {
-    console.warn(`Missing email environment variable: ${variableName}`);
-  }
-}
+if (!smtpUser) console.warn("Missing email environment variable: SMTP_USER");
+if (!smtpPass) console.warn("Missing email environment variable: SMTP_PASS (or SMTP_PASSWORD)");
 
 const transporter = nodemailer.createTransport({
   host: process.env.SMTP_HOST || "smtp.hostinger.com",
   port: Number(process.env.SMTP_PORT || 465),
   secure: String(process.env.SMTP_SECURE || "true") === "true",
   auth: {
-    user: process.env.SMTP_USER,
-    pass: process.env.SMTP_PASS
+    user: smtpUser,
+    pass: smtpPass
   }
 });
 
@@ -43,7 +39,7 @@ export async function sendEmail({
   }
 
   return transporter.sendMail({
-    from: process.env.MAIL_FROM || process.env.SMTP_USER,
+    from: process.env.MAIL_FROM || process.env.EMAIL_FROM || smtpUser,
     to,
     subject,
     text,

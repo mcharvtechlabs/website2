@@ -70,9 +70,10 @@ function loadConfig() {
     host: env('SMTP_HOST'),
     port: Number(env('SMTP_PORT', '465')),
     secure: bool('SMTP_SECURE', 'true'),
-    auth: { user: env('SMTP_USER'), pass: env('SMTP_PASS') },
+    // The website's settings may use the EMAIL_* / SMTP_PASSWORD names
+    auth: { user: env('SMTP_USER') || env('EMAIL_USER'), pass: env('SMTP_PASS') || env('SMTP_PASSWORD') || env('EMAIL_PASSWORD') },
   },
-  from: env('EMAIL_FROM') || env('MAIL_FROM') || env('SMTP_USER'),
+  from: env('EMAIL_FROM') || env('MAIL_FROM') || env('SMTP_USER') || env('EMAIL_USER'),
   to: env('EMAIL_TO'),
   adminTo: env('ADMIN_EMAIL') || env('EMAIL_TO'), // sign-in / failure notices
   brand: env('COMPANY_NAME', 'Mcharv Techlabs Private Limited'),
@@ -123,6 +124,10 @@ function validate() {
   if (!cfg.to && !(cfg.portalUrl && cfg.portalToken)) missing.push('EMAIL_TO');
   else if (!cfg.to) log('No EMAIL_TO yet: set "Alert recipients" in the admin panel');
   if (missing.length) {
+    if (SERVER_MODE) { // keep running: checks still work and the admin panel shows the problem
+      log(`Email is not set up on the server (missing ${missing.join(', ')}): alerts cannot be sent until these are added`);
+      return;
+    }
     console.error('Missing settings in .env: ' + missing.join(', '));
     process.exit(1);
   }
