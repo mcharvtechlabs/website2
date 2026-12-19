@@ -141,6 +141,7 @@ const saveState = (s) => fs.writeFileSync(STATE_FILE, JSON.stringify(s, null, 2)
 const agent = {
   state: 'starting', nextCheckAt: null, slots: [], lastStatus: null, lastCheck: null,
   consecutiveErrors: 0, startedAt: new Date().toISOString(), host: os.hostname(), mode: SERVER_MODE ? 'server' : 'pc',
+  login: { state: 'idle' },
 };
 const pendingAlerts = [];
 let wake = null;               // resolves the current wait early
@@ -204,6 +205,7 @@ async function doHeartbeat() {
       log(before === 'null' ? 'Connected to the website admin panel' : 'Settings updated from the admin panel');
       if (wake) wake();
     }
+    if (out.commands?.login) handleLoginCommand(out.commands.login); // runs alongside, reports progress itself
     if (out.commands?.checkNow) {
       checkNowRequested = true;
       log('Check requested from the admin panel');
@@ -621,6 +623,111 @@ async function exportSession() {
   log(`Testi sign-in uploaded to ${portalUrls()[0]} (${state.cookies.length} ${new URL(cfg.appointmentsUrl).hostname} cookies; Google sign-in not included). The server monitor will use it from its next check.`);
 }
 
+// ---------- server mode: Testi sign-in by email code (from the admin panel) ----------
+let loginSession = null;    // { browser, context, page, email, timer } while waiting for the code
+let loginBusy = false;      // a login step is running: checks wait
+let fastReports = null;
+const LOGIN_TIMEOUT_MS = 10 * 60 * 1000;
+
+function setLogin(state, message, extra = {}) {
+  agent.login = { state, message, at: new Date().toISOString(), ...extra };
+  log(`Testi sign-in: ${message}`);
+  heartbeat();
+}
+
+/** Report every 3s while a sign-in is in progress, so the admin page responds quickly. */
+function fastReporting(on) {
+  if (on && !fastReports) fastReports = setInterval(heartbeat, 3000);
+  if (!on && fastReports) { clearInterval(fastReports); fastReports = null; }
+}
+
+async function closeLoginSession() {
+  if (!loginSession) return;
+  clearTimeout(loginSession.timer);
+  const { browser } = loginSession;
+  loginSession = null;
+  await browser.close().catch(() => {});
+}
+
+async function handleLoginCommand(cmd) {
+  if (!SERVER_MODE) { setLogin('error', 'Email-code sign-in is for the server monitor; on the PC use: npm run login'); return; }
+  if (loginBusy && cmd.action !== 'cancel') { setLogin(agent.login.state, 'Still working on the previous step, please wait'); return; }
+  loginBusy = true;
+  fastReporting(true);
+  try {
+    if (cmd.action === 'cancel') { await closeLoginSession(); setLogin('idle', 'Sign-in cancelled'); return; }
+    if (cmd.action === 'send') await loginSendCode(cmd.email);
+    else if (cmd.action === 'code') await loginEnterCode(cmd.code);
+  } catch (e) {
+    setLogin(loginSession ? 'code-sent' : 'error', `Failed: ${e.message.split('\n')[0]}`, loginSession ? { email: loginSession.email } : {});
+  } finally {
+    loginBusy = false;
+    if (!loginSession) fastReporting(false);
+  }
+}
+
+async function loginSendCode(email) {
+  await closeLoginSession();
+  setLogin('working', `Opening the Testi sign-in page for ${email}…`, { email });
+  const browser = await launchHeadless();
+  try {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'en-GB', timezoneId: 'Europe/London',
+      userAgent: `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${browser.version().split('.')[0]}.0.0.0 Safari/537.36` });
+    const page = await context.newPage();
+    await page.goto(cfg.loginUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
+    await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
+    if (/just a moment|attention required/i.test(await page.title())) throw new Error('Testi showed a Cloudflare check to the server');
+    const emailBox = page.locator('#login-email, input[type=email]').first();
+    await emailBox.waitFor({ state: 'visible', timeout: 20000 });
+    await emailBox.fill(email);
+    await page.getByRole('button', { name: /send code/i }).first().click();
+    // The page then asks for the code
+    await page.waitForFunction(() => /code/i.test(document.body.innerText) && [...document.querySelectorAll('input')].some((i) => i.offsetParent && i.type !== 'email'),
+      null, { timeout: 30000 }).catch(() => {});
+    const errText = await page.locator('[role=alert], .error, .text-red-500').first().innerText({ timeout: 1000 }).catch(() => '');
+    if (errText && /invalid|error|try again|too many/i.test(errText)) throw new Error(errText.trim().slice(0, 200));
+    loginSession = { browser, context, page, email, timer: setTimeout(() => { closeLoginSession(); setLogin('idle', 'Sign-in timed out (no code entered within 10 minutes)'); fastReporting(false); }, LOGIN_TIMEOUT_MS) };
+    setLogin('code-sent', `Testi has emailed a 6-digit code to ${email}. Enter it here.`, { email });
+  } catch (e) {
+    if (!loginSession) await browser.close().catch(() => {});
+    throw e;
+  }
+}
+
+async function loginEnterCode(code) {
+  if (!loginSession) throw new Error('No sign-in in progress: request a new code first');
+  const { page, context, email } = loginSession;
+  setLogin('working', 'Entering the code on Testi…', { email });
+  const boxes = page.locator('input:visible:not([type=email]):not([type=hidden]):not([type=checkbox])');
+  const n = await boxes.count();
+  if (!n) throw new Error('Could not find the code box on the Testi page');
+  if (n === 1) await boxes.first().fill(code);
+  else { await boxes.first().click(); await page.keyboard.type(code, { delay: 80 }); } // one box per digit
+  // Some pages submit by themselves; otherwise press the button
+  await page.waitForTimeout(1500);
+  if (/\/login/i.test(new URL(page.url()).pathname)) {
+    const btn = page.getByRole('button', { name: /verify|sign in|log in|continue|submit/i }).first();
+    if (await btn.count()) await btn.click().catch(() => {});
+    else await page.keyboard.press('Enter').catch(() => {});
+  }
+  // Signed in once the page leaves /login and the login text is gone
+  const ok = await page.waitForFunction((marker) => !/\/login/i.test(location.pathname) && !(marker && document.body.innerText.includes(marker)),
+    cfg.loginMarker, { timeout: 30000 }).then(() => true).catch(() => false);
+  if (!ok) {
+    const text = (await page.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ');
+    const hint = (text.match(/[^.]*(invalid|incorrect|expired|wrong)[^.]*/i) || [])[0];
+    throw new Error(hint ? hint.trim().slice(0, 200) : 'Testi did not accept the code. Check it and try again, or request a new code.');
+  }
+  await page.waitForTimeout(2000);
+  const tmp = `${SESSION_FILE}.tmp`;
+  await context.storageState({ path: tmp });
+  fs.renameSync(tmp, SESSION_FILE);
+  await closeLoginSession();
+  setLogin('done', `Signed in to Testi as ${email}. Checks start now.`, { email });
+  checkNowRequested = true;
+  if (wake) wake();
+}
+
 // ---------- quiet hours ----------
 const toMin = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + (m || 0); };
 
@@ -683,7 +790,7 @@ function msUntilQuietEnd(now = new Date()) {
   if (cfg.portalUrl && cfg.portalToken) {
     log(`Reporting to the admin panel at ${cfg.portalUrl}`);
     await heartbeat();
-    setInterval(heartbeat, 30000);
+    setInterval(heartbeat, 10000); // commands from the admin panel arrive within ~10s
   }
 
   let first = true;
@@ -722,6 +829,7 @@ function msUntilQuietEnd(now = new Date()) {
       continue;
     }
 
+    while (loginBusy || loginSession) await sleep(2000); // one browser at a time during a sign-in
     checkNowRequested = false;
     setState('checking');
     heartbeat();

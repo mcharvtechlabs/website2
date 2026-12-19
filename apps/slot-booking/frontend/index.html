@@ -102,6 +102,19 @@ input:focus{border-color:var(--gold);}
   </div>
 </div>
 
+<div class="card setup" id="loginCard" style="display:none">
+  <h2>🔑 Sign in to Testi</h2>
+  <p class="sub" id="loginIntro" style="margin-bottom:.9rem">The server monitor signs in with Testi's email code. Enter your Testi email, then the 6-digit code Testi emails you.</p>
+  <div id="loginStatus" class="msg" style="margin-bottom:.8rem"></div>
+  <form id="loginForm" onsubmit="return false" style="grid-template-columns:1fr auto;align-items:end">
+    <label id="loginEmailRow">Testi email<input type="email" id="loginEmail" placeholder="you@example.com" autocomplete="email"/></label>
+    <button class="primary" id="loginSendBtn" onclick="loginAction('send')">Send code</button>
+    <label id="loginCodeRow" style="display:none">6-digit code from the Testi email<input type="text" id="loginCode" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="123456"/></label>
+    <button class="primary" id="loginCodeBtn" style="display:none" onclick="loginAction('code')">Sign in</button>
+  </form>
+  <p style="margin-top:.8rem"><a href="#" id="loginCancel" style="color:var(--muted);font-size:.85rem;display:none" onclick="loginAction('cancel');return false">Cancel / use a different email</a></p>
+</div>
+
 <div class="card setup" id="setupCard" style="display:none">
   <h2>Connect the monitor</h2>
   <div id="setupText"></div>
@@ -245,6 +258,7 @@ function render() {
         <p style="margin-top:.6rem"><b>Or run it on your PC:</b> do step 2, then <code>npm start</code> in the monitor folder.</p>`);
   }
   renderRest();
+  renderLogin();
 }
 
 function renderBanner() {
@@ -255,7 +269,7 @@ function renderBanner() {
   if (!seenEver) { icon = '🔌'; title = 'Monitor not connected yet'; detail = 'Follow the steps below on the PC that runs the monitor.'; }
   else if (!online && !['login-needed', 'stopped'].includes(status.state)) { icon = '⚠️'; title = 'Monitor is offline'; detail = status.mode === 'server' ? `Last report ${ago(status.lastSeen)}. The server monitor restarts by itself; if this stays, restart the website.` : `Last report ${ago(status.lastSeen)}. Check that "npm start" is still running on the monitor PC.`; }
   else if (status.state === 'stopped') { icon = '⏹️'; title = 'Monitor stopped'; detail = `Stopped ${ago(status.lastSeen)}. Run "npm start" on the monitor PC to start it again.`; }
-  else if (status.state === 'login-needed') { icon = '🔑'; title = 'Testi sign-in needed'; detail = status.mode === 'server' ? 'On your PC run "npm run export-session" in the monitor folder (and "npm run login" first if Testi asks you to sign in). Checks resume by themselves.' : 'A Chrome window is open on the monitor PC. Sign in with Google there and close the window.'; }
+  else if (status.state === 'login-needed') { icon = '🔑'; title = 'Testi sign-in needed'; detail = status.mode === 'server' ? 'Use "Sign in to Testi" below (email code). Checks resume by themselves once signed in.' : 'A Chrome window is open on the monitor PC. Sign in with Google there and close the window.'; }
   else if (settings.paused || status.state === 'paused') { icon = '⏸️'; title = 'Paused'; detail = 'No checks are running. Press Resume to start again.'; }
   else if (status.state === 'quiet') { icon = '🌙'; title = `Night pause until ${settings.quietEnd}`; detail = `No checks between ${settings.quietStart} and ${settings.quietEnd}.`; }
   else if (status.state === 'checking') { icon = '🔎'; title = 'Checking Testi now…'; }
@@ -346,6 +360,51 @@ async function command(action) {
   } catch (err) { alert(err.message); }
 }
 const togglePause = () => command(data?.settings?.paused ? 'resume' : 'pause');
+
+// ---------- Testi sign-in (server monitor) ----------
+let loginShownOpen = false;
+function renderLogin() {
+  const { status = {}, login } = data;
+  const L = login || { state: 'idle' };
+  const server = status.mode === 'server';
+  const needed = status.state === 'login-needed';
+  const active = ['requested', 'working', 'code-sent'].includes(L.state) || (L.state === 'error' && needed);
+  const show = server && (needed || active || loginShownOpen);
+  $('loginCard').style.display = show ? '' : 'none';
+  if (!show) return;
+  const codeStep = L.state === 'code-sent' || (L.state === 'requested' && L.message && /code to Testi/.test(L.message));
+  const busy = ['requested', 'working'].includes(L.state);
+  $('loginEmailRow').style.display = codeStep ? 'none' : '';
+  $('loginSendBtn').style.display = codeStep ? 'none' : '';
+  $('loginCodeRow').style.display = codeStep ? '' : 'none';
+  $('loginCodeBtn').style.display = codeStep ? '' : 'none';
+  $('loginCancel').style.display = codeStep || busy ? '' : 'none';
+  $('loginSendBtn').disabled = busy; $('loginCodeBtn').disabled = busy;
+  if (L.email && !$('loginEmail').value) $('loginEmail').value = L.email;
+  const st = $('loginStatus');
+  st.textContent = L.message ? `${busy ? '⏳ ' : L.state === 'done' ? '✅ ' : L.state === 'error' ? '⚠️ ' : ''}${L.message}` : (needed ? 'The server needs a Testi sign-in before it can check for slots.' : '');
+  st.className = `msg ${L.state === 'error' || /^Failed/.test(L.message || '') ? 'err' : L.state === 'done' ? 'ok' : ''}`;
+  if (L.state === 'done') setTimeout(() => { loginShownOpen = false; }, 15000);
+}
+
+async function loginAction(action) {
+  const body = { action };
+  if (action === 'send') body.email = $('loginEmail').value.trim();
+  if (action === 'code') body.code = $('loginCode').value.trim();
+  try {
+    const res = await fetch(`${API.replace(/\/$/, '')}/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(body) });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(out.error || 'Failed');
+    if (action === 'code') $('loginCode').value = '';
+    loginShownOpen = action !== 'cancel';
+    data.login = out.login;
+    renderLogin();
+  } catch (err) { $('loginStatus').textContent = '⚠️ ' + err.message; $('loginStatus').className = 'msg err'; }
+}
+function openLogin() { loginShownOpen = true; if (data) renderLogin(); $('loginCard').scrollIntoView({ behavior: 'smooth' }); }
+
+// Refresh faster while a sign-in is in progress
+setInterval(() => { if (data && ['requested', 'working', 'code-sent'].includes(data.login?.state)) load(); }, 3000);
 
 load();
 setInterval(load, 10000);

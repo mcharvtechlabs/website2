@@ -32,6 +32,7 @@ if (dataDir !== bundled) {
     fs.mkdirSync(dataDir, { recursive: true });
     for (const name of fs.existsSync(bundled) ? fs.readdirSync(bundled) : []) {
       const to = join(dataDir, name);
+      if (/\.(lock|tmp)$/.test(name)) continue; // runtime files, never carried over
       if (!fs.existsSync(to) && fs.statSync(join(bundled, name)).isFile()) fs.copyFileSync(join(bundled, name), to);
     }
     console.log(`✓ Data folder: ${dataDir}`);

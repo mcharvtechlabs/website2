@@ -11,6 +11,8 @@
  *   GET  /api/admin/slot-booking             admin: everything
  *   PUT  /api/admin/slot-booking/settings    admin: save settings
  *   POST /api/admin/slot-booking/command     admin: pause | resume | check-now
+ *   POST /api/admin/slot-booking/login       admin: sign the server monitor in to Testi by email code
+ *                                            { action: 'send', email } | { action: 'code', code } | { action: 'cancel' }
  */
 import express from 'express';
 import fs from 'fs';
@@ -133,6 +135,8 @@ export function createSlotBookingRouter({ verifyAdmin, dataDir }) {
     }
 
     d.status = { ...status, lastSeen: new Date().toISOString() };
+    // The monitor's view of a Testi email-code sign-in; a newer request from the admin page wins until picked up
+    if (status.login && !(d.login?.state === 'requested' && d.commands?.login)) d.login = status.login;
     if (Array.isArray(logs) && logs.length) {
       d.log = [...d.log, ...logs.slice(-MAX_LOG).map((l) => ({ t: String(l.t || ''), m: String(l.m || '').slice(0, 1000) }))].slice(-MAX_LOG);
     }
@@ -177,7 +181,8 @@ export function createSlotBookingRouter({ verifyAdmin, dataDir }) {
       agentTokenConfigured: !!process.env.SLOT_AGENT_TOKEN,
       sessionUploadedAt: d.sessionUploadedAt || null,
       serverSession: fs.existsSync(sessionFile),
-      launcher: d.launcher || null
+      launcher: d.launcher || null,
+      login: d.login || null
     });
   });
 
@@ -202,6 +207,30 @@ export function createSlotBookingRouter({ verifyAdmin, dataDir }) {
     d.settingsSeeded = true;
     save(d);
     res.json({ success: true, settings: d.settings, pendingCommands: d.commands });
+  });
+
+  // Testi sign-in by email code, carried out by the server monitor's browser
+  router.post('/api/admin/slot-booking/login', requireAdmin, (req, res) => {
+    const { action } = req.body || {};
+    const d = load();
+    if (action === 'send') {
+      const email = String(req.body.email || '').trim().slice(0, 160);
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Enter the email address of your Testi account' });
+      d.commands.login = { action: 'send', email, id: crypto.randomUUID() };
+      d.login = { state: 'requested', email, message: 'Asking the server to request a sign-in code from Testi…', at: new Date().toISOString() };
+    } else if (action === 'code') {
+      const code = String(req.body.code || '').replace(/\s/g, '');
+      if (!/^\d{4,8}$/.test(code)) return res.status(400).json({ error: 'Enter the code from the Testi email (digits only)' });
+      d.commands.login = { action: 'code', code, id: crypto.randomUUID() };
+      d.login = { ...(d.login || {}), state: 'requested', message: 'Sending the code to Testi…', at: new Date().toISOString() };
+    } else if (action === 'cancel') {
+      d.commands.login = { action: 'cancel', id: crypto.randomUUID() };
+      d.login = { state: 'idle', message: 'Sign-in cancelled', at: new Date().toISOString() };
+    } else {
+      return res.status(400).json({ error: 'Unknown action' });
+    }
+    save(d);
+    res.json({ success: true, login: d.login });
   });
 
   return router;
