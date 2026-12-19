@@ -91,6 +91,7 @@ input:focus{border-color:var(--gold);}
   <div class="actions">
     <button id="checkNowBtn" class="primary" onclick="command('check-now')">Check now</button>
     <button id="pauseBtn" onclick="togglePause()">Pause</button>
+    <button id="loginOpenBtn" style="display:none" onclick="openLogin()">🔑 Sign in to Testi</button>
   </div>
 </div>
 
@@ -370,6 +371,7 @@ function renderLogin() {
   const needed = status.state === 'login-needed';
   const active = ['requested', 'working', 'code-sent'].includes(L.state) || (L.state === 'error' && needed);
   const show = server && (needed || active || loginShownOpen);
+  $('loginOpenBtn').style.display = server && !show ? '' : 'none';
   $('loginCard').style.display = show ? '' : 'none';
   if (!show) return;
   const codeStep = L.state === 'code-sent' || (L.state === 'requested' && L.message && /code to Testi/.test(L.message));
