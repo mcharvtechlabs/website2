@@ -173,8 +173,13 @@ let portalIndex = 0;
 const portalUrls = () => cfg.portalUrl.split(',').map((u) => u.trim()).filter(Boolean);
 const currentPortal = () => { const l = portalUrls(); return l[portalIndex % l.length]; };
 
+let lastHeartbeat = 0;
 async function doHeartbeat() {
   if (!cfg.portalUrl || !cfg.portalToken) return;
+  // Safety net: at most one report every 5 seconds, whatever the main loop does
+  const gap = Date.now() - lastHeartbeat;
+  if (gap < 5000) await sleep(5000 - gap);
+  lastHeartbeat = Date.now();
   const portal = currentPortal();
   const logs = pendingLogs.splice(0);
   const alerts = pendingAlerts.splice(0);
@@ -515,6 +520,7 @@ async function runCheck() {
       }
     }
   } catch (err) {
+    state.needsLogin = false; // a failed check waits for the normal (backed-off) interval
     state.consecutiveErrors = (state.consecutiveErrors || 0) + 1;
     log(`Check failed (${state.consecutiveErrors} in a row): ${err.message}`);
     state.lastStatus = `Check failed: ${err.message}`;
@@ -720,7 +726,12 @@ function msUntilQuietEnd(now = new Date()) {
       if (state.lastAlert === alertBefore) await sendStartedEmail(state); // no slot email went out
     }
     lastCheckEnd = Date.now();
-    if (state.needsLogin) { nextCheckAt = Date.now(); continue; } // just signed in again: check straight away
+    if (state.needsLogin) { // just signed in again: check straight away, once
+      state.needsLogin = false;
+      saveState(state);
+      nextCheckAt = Date.now();
+      continue;
+    }
 
     backoff = Math.min(2 ** Math.max(0, (state.consecutiveErrors || 0) - 1), 8);
     intervalUsed = cfg.intervalMin;

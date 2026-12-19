@@ -21,7 +21,7 @@ import fs from 'fs';
 import os from 'os';
 import { spawn } from 'child_process';
 import { createRequire } from 'module';
-import { join, resolve } from 'path';
+import { dirname, join, resolve } from 'path';
 import dotenv from 'dotenv';
 
 const ONLINE_WINDOW_MS = 90 * 1000;
@@ -180,8 +180,36 @@ export function startSlotMonitor({ rootDir, dataDir = join(rootDir, 'data'), por
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
 
+  // Server mode: make sure Playwright's headless Chromium is downloaded (the host's build may skip
+  // install scripts). Runs as the app's own user, so it lands where the monitor looks; quick if present.
+  const ensureBrowser = () => new Promise((done) => {
+    if (!serverMode) return done();
+    let cli;
+    // cli.js is not in the packages' exports map, so locate it next to package.json
+    for (const m of ['playwright-core', 'playwright']) {
+      try { cli = join(dirname(req.resolve(`${m}/package.json`)), 'cli.js'); break; } catch { /* try next */ }
+    }
+    if (!cli || !fs.existsSync(cli)) return done();
+    console.log('[slot-monitor] Checking the headless browser (downloads once, ~100 MB)...');
+    reportLauncher(dataDir, { state: 'installing', message: 'Checking / downloading the headless browser (first time only, can take a few minutes)' });
+    const out = [];
+    const p = spawn(process.execPath, [cli, 'install', '--only-shell', 'chromium'], { cwd: dir, env, windowsHide: true });
+    const keep = (c) => { for (const l of String(c).split(/\r?\n/)) if (l.trim()) { out.push(l.slice(0, 300)); if (out.length > 15) out.shift(); } };
+    p.stdout.on('data', keep);
+    p.stderr.on('data', keep);
+    p.on('error', (e) => { out.push(e.message); });
+    p.on('close', (code) => {
+      if (code === 0) console.log('[slot-monitor] Headless browser ready');
+      else {
+        console.error(`[slot-monitor] Headless browser download failed (code ${code})`);
+        reportLauncher(dataDir, { state: 'error', message: `Headless browser download failed (exit code ${code}); the monitor will start anyway and report check errors`, output: out });
+      }
+      done();
+    });
+  });
+
   // Give the server a moment to accept the monitor's first report
-  setTimeout(launch, 2000).unref();
+  setTimeout(() => ensureBrowser().then(launch), 2000).unref();
 }
 
 function readLockPid(file) {
