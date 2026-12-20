@@ -19,6 +19,13 @@
  * login window. It uses headless Chromium with the sign-in uploaded by
  * "npm run export-session" (SESSION_FILE) and saves the refreshed sign-in after
  * every check. When Testi signs it out, it emails you to export again.
+ *
+ * On hosting where a browser can't run (Hostinger's Node.js hosting kills
+ * Chromium), server mode reads the slot list straight from Testi's own data
+ * request (get-available-tests) with the uploaded sign-in cookies: no browser.
+ * This is the default in server mode; CHECK_METHOD=browser uses Chromium instead.
+ * Testi limits that request (about once every few hours on the free plan) and
+ * says when the next one is allowed; until then the last list is reused.
  */
 // Server mode gets all settings from the website's environment: never read a local .env there
 const ENV_FILE = (process.env.MONITOR_MODE || '').trim().toLowerCase() !== 'server';
@@ -38,6 +45,8 @@ const SHOT_DIR = path.join(ROOT, 'screenshots');
 const REMOTE_FILE = path.join(ROOT, 'portal-settings.json'); // last settings received from the admin panel
 const SERVER_MODE = (process.env.MONITOR_MODE || '').trim().toLowerCase() === 'server';
 const SESSION_FILE = (process.env.SESSION_FILE || '').trim() || path.join(ROOT, 'session.json');
+// Server mode checks through Testi's data request unless CHECK_METHOD=browser
+const API_MODE = SERVER_MODE && (process.env.CHECK_METHOD || '').trim().toLowerCase() !== 'browser';
 
 // Matches a slot line such as "Monday 17 May 2027 8:00am"
 const DEFAULT_PATTERN = String.raw`^(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day\s+\d{1,2}\s+[A-Za-z]+\s+\d{4}\s+\d{1,2}:\d{2}\s*(am|pm)$`;
@@ -470,8 +479,117 @@ function slotsFromText(bodyText) {
   return slots;
 }
 
+// ---------- the check without a browser (server mode) ----------
+const TESTI = 'https://testi.app';
+const api = { userId: '', retryUntil: 0, last: null }; // last: { slots, at }
+
+function sessionCookies() {
+  const st = JSON.parse(fs.readFileSync(SESSION_FILE, 'utf8'));
+  const now = Date.now() / 1000;
+  return { st, cookies: (st.cookies || []).filter((c) => /(^|\.)testi\.app$/.test(c.domain) && (!c.expires || c.expires < 0 || c.expires > now)) };
+}
+
+/** Keep cookies Testi refreshes, so the sign-in lasts as long as it would in a browser. */
+function saveSetCookies(res, st) {
+  const list = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
+  if (!list.length) return;
+  for (const line of list) {
+    const [pair, ...attrs] = line.split(';').map((x) => x.trim());
+    const i = pair.indexOf('=');
+    if (i < 1) continue;
+    const name = pair.slice(0, i);
+    const value = pair.slice(i + 1);
+    const a = Object.fromEntries(attrs.map((x) => { const j = x.indexOf('='); return j < 0 ? [x.toLowerCase(), true] : [x.slice(0, j).toLowerCase(), x.slice(j + 1)]; }));
+    let expires = -1;
+    if (a['max-age'] !== undefined) expires = Math.floor(Date.now() / 1000) + Number(a['max-age']);
+    else if (a.expires) expires = Math.floor(Date.parse(a.expires) / 1000);
+    st.cookies = (st.cookies || []).filter((c) => !(c.name === name && /(^|\.)testi\.app$/.test(c.domain)));
+    if (expires !== -1 && expires * 1000 < Date.now()) continue; // deleted
+    st.cookies.push({ name, value, domain: 'testi.app', path: a.path || '/', expires, httpOnly: !!a.httponly, secure: !!a.secure, sameSite: 'Lax' });
+  }
+  const tmp = `${SESSION_FILE}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(st, null, 2), { mode: 0o600 });
+  fs.renameSync(tmp, SESSION_FILE);
+}
+
+async function testiRpc(method, params, st, cookies) {
+  const res = await fetch(`${TESTI}/api/auth/user/rpc?method=${method}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json', Accept: 'application/json',
+      Cookie: cookies.map((c) => `${c.name}=${c.value}`).join('; '),
+      Origin: TESTI, Referer: `${TESTI}/app`,
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36',
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', method, params, id: 1 }),
+    signal: AbortSignal.timeout(30000),
+  });
+  saveSetCookies(res, st);
+  const text = await res.text();
+  if (res.status === 401 || res.status === 403 && /unauth/i.test(text)) return { loggedOut: true };
+  if (/just a moment|attention required|cf-chl/i.test(text)) return { blocked: true };
+  let body;
+  try { body = JSON.parse(text); } catch { throw new Error(`Testi answered ${res.status} with something unexpected: ${text.slice(0, 120)}`); }
+  if (body.error) {
+    if (/unauth|not signed|login/i.test(body.error.message || '')) return { loggedOut: true };
+    return { error: body.error };
+  }
+  return { result: body.result };
+}
+
+/** centres: [{ name, dates: ["Tuesday 22 December 2026 11:58am"] }] -> "Greenham: Tuesday 22 ..." */
+function slotsFromApi(result) {
+  const centres = result?.centres || result?.data?.centres || [];
+  if (!Array.isArray(centres)) return null;
+  const slots = [];
+  for (const c of centres) for (const d of c.dates || []) slots.push(c.name ? `${c.name}: ${String(d).trim()}` : String(d).trim());
+  return [...new Set(slots)];
+}
+
+async function checkViaApi() {
+  if (!fs.existsSync(SESSION_FILE)) return { status: 'no-session', url: '' };
+  const fromLast = (note) => {
+    const slots = api.last.slots;
+    return { status: slots.length ? 'found' : 'none', slots, url: `${TESTI}/app`, note };
+  };
+  const nextAt = () => new Date(api.retryUntil).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  if (Date.now() < api.retryUntil) {
+    if (api.last) return fromLast(`Testi's list from ${new Date(api.last.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}; Testi allows a fresh one at ${nextAt()}`);
+    return { status: 'waiting', url: '', note: `Testi allows the next check at ${nextAt()}` };
+  }
+  const { st, cookies } = sessionCookies();
+  if (!cookies.some((c) => /session/i.test(c.name))) return { status: 'logged-out', url: '' };
+
+  if (!api.userId) {
+    const r = await testiRpc('get-linked-user-ids', {}, st, cookies);
+    if (r.loggedOut) return { status: 'logged-out', url: '' };
+    if (r.blocked) return { status: 'blocked', url: '' };
+    if (r.error) throw new Error(`Testi: ${r.error.message || JSON.stringify(r.error)}`);
+    api.userId = r.result?.userIds?.[0] || '';
+    if (!api.userId) throw new Error('Testi did not return the account id');
+  }
+  const r = await testiRpc('get-available-tests', { id: api.userId }, st, sessionCookies().cookies);
+  if (r.loggedOut) { api.userId = ''; return { status: 'logged-out', url: '' }; }
+  if (r.blocked) return { status: 'blocked', url: '' };
+  if (r.error) {
+    const wait = Number(r.error.retryAfterSeconds);
+    if (Number.isFinite(wait) && wait > 0) { // Testi's limit: wait as long as it asks
+      api.retryUntil = Date.now() + wait * 1000 + 30000;
+      log(`Testi limits how often the list can be fetched: next fetch at ${nextAt()}`);
+      if (api.last) return fromLast(`Testi allows a fresh list at ${nextAt()}`);
+      return { status: 'waiting', url: '', note: `Testi allows the next check at ${nextAt()}` };
+    }
+    throw new Error(`Testi: ${r.error.message || JSON.stringify(r.error)}`);
+  }
+  const slots = slotsFromApi(r.result);
+  if (!slots) throw new Error(`Testi's answer had no centres list (keys: ${Object.keys(r.result || {}).join(', ')})`);
+  api.last = { slots, at: Date.now() };
+  return { status: slots.length ? 'found' : 'none', slots, url: `${TESTI}/app` };
+}
+
 // ---------- the check ----------
 async function checkOnce() {
+  if (API_MODE) return checkViaApi();
   let context;
   let browser;
   if (SERVER_MODE) {
@@ -556,8 +674,9 @@ async function runCheck() {
   try {
     const r = await checkOnce();
     state.consecutiveErrors = 0;
-    state.lastStatus = r.status === 'none' ? 'No slots listed right now'
-      : r.status === 'found' ? `${r.slots.length} slot(s) listed`
+    state.lastStatus = r.status === 'waiting' ? r.note
+      : r.status === 'none' ? `No slots listed right now${r.note ? ` (${r.note})` : ''}`
+      : r.status === 'found' ? `${r.slots.length} slot(s) listed${r.note ? ` (${r.note})` : ''}`
         : r.status === 'logged-out' ? 'Testi sign-in has expired: please sign in again'
           : r.status === 'no-session' ? 'No Testi sign-in on the server yet: run "npm run export-session" on your PC' : 'Blocked by Cloudflare';
 
@@ -597,13 +716,18 @@ async function runCheck() {
       }
       state.needsLogin = true;
     } else if (r.status === 'blocked') {
-      throw new Error('Cloudflare challenge page shown. Try HEADLESS=false in .env, or a longer interval.');
+      throw new Error(API_MODE ? 'Testi\'s Cloudflare protection blocked the request from this server' : 'Cloudflare challenge page shown. Try HEADLESS=false in .env, or a longer interval.');
+    } else if (r.status === 'waiting') {
+      log(r.note);
     } else {
       state.loggedOutNotified = false;
       state.needsLogin = false;
 
-      if (r.status === 'none') {
-        log('No test slots found');
+      if (r.note && r.status !== 'none' && r.slots.every((x) => (state.seenSlots || []).includes(x))) {
+        log(`${r.slots.length} slot(s) listed (${r.note})`); // reused list, already handled
+        agent.slots = r.slots.map((x) => ({ ...splitSlot(x), isNew: false }));
+      } else if (r.status === 'none') {
+        log(`No test slots found${r.note ? ` (${r.note})` : ''}`);
         state.seenSlots = [];
         agent.slots = [];
       } else {
@@ -746,6 +870,10 @@ async function closeLoginSession() {
 
 async function handleLoginCommand(cmd) {
   if (!SERVER_MODE) { setLogin('error', 'Email-code sign-in is for the server monitor; on the PC use: npm run login'); return; }
+  if (API_MODE && cmd.action !== 'cancel') {
+    setLogin('error', 'Signing in needs a browser, which this server cannot run. On your PC: sign in to Testi (npm run login), then upload it with: npm run export-session');
+    return;
+  }
   if (loginBusy && cmd.action !== 'cancel') { setLogin(agent.login.state, 'Still working on the previous step, please wait'); return; }
   loginBusy = true;
   fastReporting(true);
@@ -878,7 +1006,11 @@ function msUntilQuietEnd(now = new Date()) {
   }
   if (args.has('--once')) { await runCheck(); setState('stopped'); await heartbeat(); return; }
 
-  if (SERVER_MODE) { log(`Server mode: using the uploaded Testi sign-in (${SESSION_FILE})`); logEnvironment(); await browserSelfTest(); }
+  if (SERVER_MODE) {
+    log(`Server mode: using the uploaded Testi sign-in (${SESSION_FILE})`);
+    if (API_MODE) log('Checking through Testi\'s data request (no browser needed)');
+    else { logEnvironment(); await browserSelfTest(); }
+  }
   log(`Monitoring ${cfg.appointmentsUrl} every ~${cfg.intervalMin} min, paused ${cfg.quietStart}-${cfg.quietEnd}. Press Ctrl+C to stop.`);
   const resuming = process.env.MONITOR_RESUME === '1';
   if (resuming) log('Resuming: only new slots will be emailed');

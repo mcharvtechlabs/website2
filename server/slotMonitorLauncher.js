@@ -13,6 +13,7 @@
  *   SLOT_MONITOR_MODE       pc | server (default: server in production, pc otherwise)
  *   SLOT_MONITOR_TZ         time zone for the night pause in server mode (default Europe/London)
  *   SLOT_MONITOR_DIR        the monitor folder (default apps/slot-booking/monitor)
+ *   CHECK_METHOD            server mode: blank = read Testi without a browser; browser = headless Chromium
  *
  * If another monitor (e.g. the PC) is already reporting, this one waits and takes over
  * once that one has been silent for 90 seconds.
@@ -212,6 +213,7 @@ export function startSlotMonitor({ rootDir, dataDir = join(rootDir, 'data'), por
   // install scripts). Runs as the app's own user, so it lands where the monitor looks; quick if present.
   const ensureBrowser = () => new Promise((done) => {
     if (!serverMode) return done();
+    if ((process.env.CHECK_METHOD || "").trim().toLowerCase() !== "browser") return done(); // the monitor reads Testi without a browser
     let cli;
     // cli.js is not in the packages' exports map, so locate it next to package.json
     for (const m of ['playwright-core', 'playwright']) {
