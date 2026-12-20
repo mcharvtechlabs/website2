@@ -156,7 +156,8 @@ button.gcal:hover{background:rgba(111,183,255,.1);}
   <div class="tile" onclick="setFilter('week')"><div class="v" id="stWeek">0</div><div class="l">Next 7 days</div></div>
   <div class="tile" onclick="setFilter('upcoming')"><div class="v" id="stUpcoming">0</div><div class="l">Upcoming</div></div>
   <div class="tile" onclick="setFilter('completed')"><div class="v" id="stDone">0</div><div class="l">Completed</div></div>
-  <div class="tile" onclick="setFilter('unpaid')"><div class="v" id="stDue">0</div><div class="l" id="stDueL">Payment due</div></div>
+  <div class="tile" onclick="setFilter('unpaid')"><div class="v" id="stDue" style="color:var(--red)">0</div><div class="l" id="stDueL">Payment due</div></div>
+  <div class="tile" onclick="setFilter('paid')"><div class="v" id="stPaid" style="color:var(--green)">0</div><div class="l" id="stPaidL">Received</div></div>
 </div>
 
 <div class="toolbar">
@@ -168,6 +169,7 @@ button.gcal:hover{background:rgba(111,183,255,.1);}
     <button class="tab" data-f="completed">Completed</button>
     <button class="tab" data-f="cancelled">Cancelled</button>
     <button class="tab" data-f="unpaid">Unpaid</button>
+    <button class="tab" data-f="paid">Paid</button>
     <button class="tab" data-f="all">All</button>
   </div>
   <input class="search" id="search" type="search" placeholder="Search customer, service, phone…"/>
@@ -421,6 +423,7 @@ function matches(a, f, now) {
     case 'completed': return a.status === 'completed';
     case 'cancelled': return a.status === 'cancelled';
     case 'unpaid': return isDue(a);
+    case 'paid': return a.status !== 'cancelled' && a.paid;
     default: return true;
   }
 }
@@ -441,6 +444,10 @@ function render() {
   const dueTotal = due.reduce((t, a) => t + Number(a.amount), 0);
   $('stDue').textContent = due.length ? money(dueTotal) : '0';
   $('stDueL').textContent = due.length ? `Payment due · ${due.length} appointment${due.length > 1 ? 's' : ''}` : 'Payment due';
+  const paid = list.filter((a) => a.status !== 'cancelled' && a.paid);
+  const paidTotal = paid.reduce((t, a) => t + (hasAmount(a) ? Number(a.amount) : 0), 0);
+  $('stPaid').textContent = money(paidTotal) || '0';
+  $('stPaidL').textContent = paid.length ? `Received · ${paid.length} appointment${paid.length > 1 ? 's' : ''}` : 'Received';
   document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.f === filter));
 
   const next = list.find((a) => matches(a, 'upcoming', now));
@@ -453,7 +460,7 @@ function render() {
   const q = $('search').value.trim().toLowerCase();
   let rows = list.filter((a) => matches(a, filter, now));
   if (q) rows = rows.filter((a) => [a.customerName, a.service, a.customerPhone, a.customerEmail, a.location, a.notes, a.paid ? 'paid' : 'unpaid'].join(' ').toLowerCase().includes(q));
-  if (['past', 'completed', 'cancelled', 'all', 'unpaid'].includes(filter)) rows = [...rows].reverse();
+  if (['past', 'completed', 'cancelled', 'all', 'unpaid', 'paid'].includes(filter)) rows = [...rows].reverse();
 
   if (!rows.length) {
     $('list').innerHTML = `<div class="empty"><div class="big">📭</div>${q ? 'No appointments match your search.' : 'No appointments here.'}<div style="margin-top:1rem"><button class="primary" onclick="openForm()">+ New appointment</button></div></div>`;
