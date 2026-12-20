@@ -46,7 +46,7 @@ textarea{resize:vertical;min-height:80px;}
 .card{background:var(--navy2);border:1px solid var(--border);border-radius:10px;padding:1.1rem 1.3rem;margin-bottom:1rem;}
 .day{font-family:'Barlow Condensed',sans-serif;font-size:1rem;font-weight:800;letter-spacing:1.2px;text-transform:uppercase;color:var(--gold2);margin:1.25rem 0 .6rem;display:flex;align-items:center;gap:.6rem;}
 .day .count{color:var(--muted);font-weight:600;font-size:.85rem;}
-.appt{display:grid;grid-template-columns:90px 1fr auto;gap:1rem;align-items:center;background:var(--navy2);border:1px solid var(--border);border-left:4px solid var(--gold);border-radius:8px;padding:.9rem 1.1rem;margin-bottom:.6rem;}
+.appt{display:grid;grid-template-columns:90px 1fr auto auto;gap:1rem;align-items:center;background:var(--navy2);border:1px solid var(--border);border-left:4px solid var(--gold);border-radius:8px;padding:.9rem 1.1rem;margin-bottom:.6rem;}
 .appt.completed{border-left-color:var(--green);opacity:.75;}
 .appt.cancelled{border-left-color:var(--red);opacity:.6;}
 .appt.cancelled .who{text-decoration:line-through;}
@@ -62,7 +62,8 @@ textarea{resize:vertical;min-height:80px;}
 .badge.soon{background:rgba(212,160,50,.15);color:var(--gold2);}
 .row-actions{display:flex;gap:.35rem;flex-wrap:wrap;justify-content:flex-end;}
 .icon-btn{padding:.45rem .6rem;font-size:.8rem;letter-spacing:.5px;}
-@media (max-width:760px){.appt{grid-template-columns:70px 1fr;}.row-actions{grid-column:1/-1;justify-content:flex-start;}body{padding:1rem;}}
+@media (max-width:1000px){.appt{grid-template-columns:70px 1fr auto;}.row-actions{grid-column:1/-1;justify-content:flex-start;}}
+@media (max-width:760px){.appt{grid-template-columns:70px 1fr;}.pay{grid-column:1/-1;flex-direction:row;justify-content:flex-start;}.row-actions{grid-column:1/-1;justify-content:flex-start;}body{padding:1rem;}}
 .empty{text-align:center;color:var(--muted);padding:3rem 1rem;background:var(--navy2);border:1px dashed var(--border2);border-radius:10px;}
 .empty .big{font-size:2.5rem;margin-bottom:.5rem;}
 /* modal */
@@ -108,6 +109,17 @@ td .sm{font-size:.8rem;color:var(--muted);margin-top:.15rem;}
 .badge.paid{background:rgba(61,214,140,.12);color:var(--green);}
 .badge.unpaid{background:rgba(255,107,107,.12);color:var(--red);}
 .amt{font-weight:700;color:var(--white);}
+.pay{display:flex;flex-direction:column;align-items:flex-end;gap:.4rem;min-width:130px;}
+.amt-btn{border:1px dashed var(--border2);padding:.3rem .7rem;font-family:'Barlow Condensed',sans-serif;font-size:1.2rem;color:var(--white);letter-spacing:.5px;text-transform:none;}
+.amt-btn.none{font-size:.85rem;color:var(--muted);}
+.switch{display:inline-flex;flex-direction:row;align-items:center;gap:.5rem;cursor:pointer;font-size:.8rem;font-weight:700;letter-spacing:.5px;text-transform:uppercase;user-select:none;color:var(--red);}
+.switch input{position:absolute;opacity:0;width:0;height:0;}
+.switch .track{position:relative;width:42px;height:22px;border-radius:999px;background:rgba(255,107,107,.25);border:1.5px solid var(--red);transition:.15s;flex:none;}
+.switch .track::after{content:'';position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:var(--red);transition:.15s;}
+.switch input:checked + .track{background:rgba(61,214,140,.25);border-color:var(--green);}
+.switch input:checked + .track::after{left:22px;background:var(--green);}
+.switch.on{color:var(--green);}
+.switch input:focus-visible + .track{outline:2px solid var(--gold);outline-offset:2px;}
 button.gcal{border-color:#6FB7FF;color:#6FB7FF;}
 button.gcal:hover{background:rgba(111,183,255,.1);}
 .feed{display:flex;gap:.5rem;}
@@ -221,7 +233,7 @@ button.gcal:hover{background:rgba(111,183,255,.1);}
           <option value="card">Card</option><option value="bank">Bank transfer</option><option value="other">Other</option>
         </select>
       </label>
-      <label class="check full"><input type="checkbox" name="paid" id="paidBox"/> Payment received</label>
+      <label class="switch full" id="paidSwitch"><input type="checkbox" name="paid" id="paidBox"/><span class="track"></span><span id="paidLabel">Payment not received</span></label>
 
       <div class="section-label">Notifications</div>
       <label class="check full"><input type="checkbox" name="notifyCustomer"/> Email the customer too (confirmation, changes and reminders)</label>
@@ -461,11 +473,7 @@ function rowHtml(a, now) {
   const t = Date.parse(a.startAt);
   const soon = a.status === 'scheduled' && t > now && t - now < 2 * 3600000;
   const badge = a.status !== 'scheduled' ? `<span class="badge ${a.status}">${a.status}</span>` : soon ? `<span class="badge soon">Soon</span>` : '';
-  const pay = hasAmount(a)
-    ? `<span class="amt">${esc(money(a.amount))}</span><span class="badge ${a.paid ? 'paid' : 'unpaid'}">${a.paid ? `Paid${a.paymentMethod ? ' · ' + esc(METHODS[a.paymentMethod]) : ''}` : 'Unpaid'}</span>`
-    : a.paid ? `<span class="badge paid">Paid</span>` : '';
   const meta = [
-    pay && `💰 ${pay}`,
     a.customerPhone && `📞 <a href="tel:${esc(a.customerPhone.replace(/[^\d+]/g, ''))}">${esc(a.customerPhone)}</a>`,
     a.customerEmail && `✉ <a href="mailto:${esc(a.customerEmail)}">${esc(a.customerEmail)}</a>`,
     a.location && `📍 ${esc(a.location)}`,
@@ -475,11 +483,14 @@ function rowHtml(a, now) {
   return `<div class="appt ${a.status}">
     <div><div class="time">${esc(fmtTime(a))}</div><div class="dur">${esc(fmtDur(a.durationMin))}</div></div>
     <div><div class="who">${esc(a.customerName)}${badge}</div><div class="svc">${esc(a.service)}</div>${meta ? `<div class="meta">${meta}</div>` : ''}</div>
+    <div class="pay">
+      <button class="amt-btn${hasAmount(a) ? '' : ' none'}" onclick="editAmount('${id}')" title="Change amount">${hasAmount(a) ? esc(money(a.amount)) : '+ Add amount'}</button>
+      ${a.status !== 'cancelled' ? `<label class="switch${a.paid ? ' on' : ''}" title="Payment received?"><input type="checkbox" ${a.paid ? 'checked' : ''} onchange="togglePaid('${id}', this)"/><span class="track"></span>${a.paid ? `Paid${a.paymentMethod ? ' · ' + esc(METHODS[a.paymentMethod]) : ''}` : 'Not paid'}</label>` : ''}
+    </div>
     <div class="row-actions">
       <button class="icon-btn" onclick="openForm('${id}')" title="Edit">✏ Edit</button>
       <button class="icon-btn wa" onclick="openWhatsApp('${id}')" title="Share on WhatsApp">💬 WhatsApp</button>
       ${a.status !== 'cancelled' ? `<button class="icon-btn gcal" onclick="window.open(googleLink(data.appointments.find((x) => x.id === '${id}')), '_blank', 'noopener')" title="Add to Google Calendar">📅 Google</button>` : ''}
-      ${a.status !== 'cancelled' && (hasAmount(a) || a.paid) ? `<button class="icon-btn" onclick="togglePaid('${id}')" title="${a.paid ? 'Mark as not paid' : 'Mark payment received'}">${a.paid ? '↺ Unpaid' : '💰 Paid'}</button>` : ''}
       ${a.status === 'scheduled' ? `<button class="icon-btn" onclick="remind('${id}', this)" title="Email a reminder now">🔔 Remind</button>
       <button class="icon-btn" onclick="setStatus('${id}','completed')" title="Mark as done">✓ Done</button>` : `<button class="icon-btn" onclick="setStatus('${id}','scheduled')" title="Back to scheduled">↺ Reopen</button>`}
       <button class="icon-btn danger" onclick="removeAppt('${id}')" title="Delete">🗑</button>
@@ -558,14 +569,29 @@ async function setStatus(id, status) {
   } catch (e) { toast(e.message, true); }
 }
 
-async function togglePaid(id) {
+async function editAmount(id) {
   const a = data.appointments.find((x) => x.id === id);
   if (!a) return;
+  const v = prompt(`Amount for ${a.customerName} (${a.service})${data.settings.currency ? ` in ${data.settings.currency}` : ''}:\nLeave blank for no amount.`, hasAmount(a) ? a.amount : '');
+  if (v === null) return;
+  const n = v.trim() === '' ? '' : Number(v.replace(/[^\d.]/g, ''));
+  if (n !== '' && !Number.isFinite(n)) return toast('Enter a number', true);
+  try {
+    await api(`${API}/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ amount: n }) });
+    toast(n === '' ? 'Amount removed' : `Amount set: ${money(n)}`);
+    await load();
+  } catch (e) { toast(e.message, true); }
+}
+
+async function togglePaid(id, box) {
+  const a = data.appointments.find((x) => x.id === id);
+  if (!a) return;
+  if (box) box.disabled = true;
   try {
     await api(`${API}/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ paid: !a.paid }) });
     toast(a.paid ? 'Marked as not paid' : `Payment received${hasAmount(a) ? `: ${money(a.amount)}` : ''}`);
     await load();
-  } catch (e) { toast(e.message, true); }
+  } catch (e) { toast(e.message, true); if (box) { box.checked = !!a.paid; box.disabled = false; } }
 }
 
 const METHODS = { cash: 'Cash', upi: 'UPI', card: 'Card', bank: 'Bank transfer', other: 'Other' };
@@ -588,6 +614,8 @@ function googleLink(a) {
 function updatePayUi() {
   const f = $('apptForm');
   $('payMethod').disabled = !f.elements.paid.checked;
+  $('paidSwitch').classList.toggle('on', f.elements.paid.checked);
+  $('paidLabel').textContent = f.elements.paid.checked ? 'Payment received' : 'Payment not received';
   const sv = data.services.find((x) => x.name.toLowerCase() === f.elements.service.value.trim().toLowerCase());
   $('amtHint').textContent = sv && sv.price !== '' && f.elements.amount.value === '' ? `Service price: ${money(sv.price)}` : '';
 }
