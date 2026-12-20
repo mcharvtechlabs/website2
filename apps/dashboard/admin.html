@@ -438,6 +438,10 @@ main::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px;}
         <span class="sidebar-icon">✉️</span>
         <span>Hostinger Mail ↗</span>
       </a>
+      <a class="sidebar-link" onclick="openExternalApp('amazon')" title="Opens in a new tab">
+        <span class="sidebar-icon">🛒</span>
+        <span>Amazon India ↗</span>
+      </a>
     </div>
 
     <div class="sidebar-section">
@@ -683,6 +687,26 @@ main::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px;}
           <div class="app-body">
             <p class="app-desc">Read and send your company email in Hostinger's webmail. Opens in a new tab, where you sign in with your mailbox address and password.</p>
             <div class="app-action" onclick="openExternalApp('mail')">
+              <div class="app-action-text">Open in new tab ↗</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Amazon India (external site: opens in a new tab) -->
+        <div class="app-card">
+          <div class="app-header">
+            <div class="app-header-left">
+              <div class="app-icon">🛒</div>
+              <div class="app-header-text">
+                <h3>Amazon India</h3>
+                <p>Shopping &amp; office supplies</p>
+              </div>
+            </div>
+            <div class="app-status">External</div>
+          </div>
+          <div class="app-body">
+            <p class="app-desc">Shop on amazon.in for office supplies and equipment. Opens in a new tab, where you sign in with your Amazon account.</p>
+            <div class="app-action" onclick="openExternalApp('amazon')">
               <div class="app-action-text">Open in new tab ↗</div>
             </div>
           </div>
@@ -1094,7 +1118,8 @@ function showSection(sectionName) {
 // External apps: these sites refuse to load inside another page, so they open in a new tab
 const EXTERNAL_APPS = {
   airindia: 'https://aibiz.airindia.com/home',
-  mail: 'https://mail.hostinger.com/'
+  mail: 'https://mail.hostinger.com/',
+  amazon: 'https://www.amazon.in/?ref_=abn_logo'
 };
 function openExternalApp(name) {
   const url = EXTERNAL_APPS[name];
