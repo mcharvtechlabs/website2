@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Testi data — Slot Booking</title>
+<style>
+:root{--navy:#060D1A;--navy2:#0C1E35;--gold:#D4A032;--gold2:#F0BE56;--white:#F4F1EA;--text:#C8D8E8;--muted:#7A95B0;--border:rgba(212,160,50,.25);--green:#3DD68C;--red:#FF6B6B;}
+*{box-sizing:border-box;margin:0;padding:0;}
+body{font-family:'Segoe UI',Arial,sans-serif;background:var(--navy);color:var(--text);padding:1.4rem;}
+h1{font-size:1.4rem;color:var(--white);letter-spacing:.5px;}
+.sub{color:var(--muted);font-size:.85rem;margin-top:.25rem;line-height:1.5;}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:.8rem;margin:1.1rem 0;}
+.tile{background:var(--navy2);border:1px solid var(--border);border-radius:10px;padding:.9rem 1rem;}
+.tile .v{font-size:1.35rem;font-weight:700;color:var(--white);}
+.tile .l{font-size:.72rem;text-transform:uppercase;letter-spacing:1px;color:var(--muted);margin-top:.2rem;}
+.card{background:var(--navy2);border:1px solid var(--border);border-radius:10px;padding:1rem 1.1rem;margin-bottom:1rem;}
+.card h2{font-size:.85rem;text-transform:uppercase;letter-spacing:1.2px;color:var(--gold2);margin-bottom:.7rem;}
+.centre{font-weight:700;color:var(--white);margin:.6rem 0 .3rem;}
+.slot{padding:.45rem .7rem;border-left:3px solid var(--green);background:rgba(61,214,140,.07);margin-bottom:.35rem;border-radius:4px;color:var(--white);}
+.empty{color:var(--muted);font-style:italic;}
+pre{background:rgba(0,0,0,.35);border:1px solid var(--border);border-radius:6px;padding:.8rem;font-size:.78rem;max-height:360px;overflow:auto;white-space:pre-wrap;word-break:break-word;color:var(--text);}
+.flash{animation:flash 2.5s ease-out;}
+@keyframes flash{from{box-shadow:0 0 0 3px var(--green);}to{box-shadow:0 0 0 0 transparent;}}
+.err{color:var(--red);}
+</style>
+</head>
+<body>
+<h1>🧾 What Testi sent</h1>
+<div class="sub">Each time Testi allows a fresh list, the server asks for it and this window updates by itself.
+This is Testi's own data, not a screenshot: the server reads it directly, without a browser.</div>
+
+<div class="grid">
+  <div class="tile" id="tFetched"><div class="v" id="fetched">–</div><div class="l">Last fresh list from Testi</div></div>
+  <div class="tile"><div class="v" id="next">–</div><div class="l">Next fresh list allowed</div></div>
+  <div class="tile"><div class="v" id="count">–</div><div class="l">Slots in Testi's list</div></div>
+  <div class="tile"><div class="v" id="check">–</div><div class="l">Monitor's last check</div></div>
+</div>
+
+<div class="card" id="slotsCard"><h2>Slots in the last fresh list</h2><div id="slots" class="empty">Waiting for data…</div></div>
+<div class="card"><h2>Testi's answer (raw)</h2><pre id="raw">–</pre></div>
+<div class="sub" id="foot"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const clock = (iso) => iso ? new Date(iso).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '–';
+let testi = null;
+let lastFetched = null;
+
+function countdown(iso) {
+  if (!iso) return 'Not known yet';
+  const s = Math.round((Date.parse(iso) - Date.now()) / 1000);
+  if (s <= 0) return 'Now (at the next check)';
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  return `${new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} · in ${h ? `${h}h ` : ''}${m}m ${String(sec).padStart(2, '0')}s`;
+}
+
+async function load() {
+  try {
+    const res = await fetch('/api/admin/slot-booking', { cache: 'no-store', credentials: 'same-origin' });
+    if (res.status === 401) { $('foot').innerHTML = '<span class="err">Sign in to the admin panel first, then reopen this window.</span>'; return; }
+    const d = await res.json();
+    const st = d.status || {};
+    testi = st.testi || null;
+    $('check').textContent = st.lastCheck ? new Date(st.lastCheck).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '–';
+    if (!testi) {
+      $('slots').textContent = st.mode === 'server' ? 'No fresh list from Testi since the monitor started.' : 'Only available when the monitor runs on the server.';
+      $('foot').textContent = `Updated ${new Date().toLocaleTimeString('en-GB')}`;
+      return;
+    }
+    $('fetched').textContent = clock(testi.fetchedAt);
+    if (lastFetched && testi.fetchedAt !== lastFetched) { $('tFetched').classList.remove('flash'); void $('tFetched').offsetWidth; $('tFetched').classList.add('flash'); }
+    lastFetched = testi.fetchedAt;
+    const slots = testi.slots || [];
+    $('count').textContent = testi.fetchedAt ? slots.length : '–';
+    if (!slots.length) $('slots').innerHTML = `<div class="empty">${testi.fetchedAt ? 'Testi listed no slots in its last fresh list.' : 'No fresh list yet.'}</div>`;
+    else {
+      const by = new Map();
+      for (const x of slots) { const i = x.indexOf(': '); const c = i > 0 ? x.slice(0, i) : 'Test centre'; const w = i > 0 ? x.slice(i + 2) : x; if (!by.has(c)) by.set(c, []); by.get(c).push(w); }
+      $('slots').innerHTML = [...by].map(([c, ws]) => `<div class="centre">${esc(c)}</div>${ws.map((w) => `<div class="slot">${esc(w)}</div>`).join('')}`).join('');
+    }
+    $('raw').textContent = testi.raw || '–';
+    $('foot').textContent = `Updated ${new Date().toLocaleTimeString('en-GB')} · refreshes every 10 seconds`;
+  } catch (e) {
+    $('foot').innerHTML = `<span class="err">Cannot reach the website: ${esc(e.message)}</span>`;
+  }
+}
+setInterval(() => { $('next').textContent = testi ? countdown(testi.nextAllowedAt) : '–'; }, 1000);
+setInterval(load, 10000);
+load();
+</script>
+</body>
+</html>

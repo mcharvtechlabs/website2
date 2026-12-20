@@ -41,6 +41,8 @@ const DEFAULT_SETTINGS = {
   companyShortName: 'Mcharv Techlabs',
   bookUrl: 'https://driverpracticaltest.dvsa.gov.uk/application',
   changeUrl: 'https://driverpracticaltest.dvsa.gov.uk/login',
+  licenceNumber: '', // shown in slot alerts and used by the "Autofill DVSA" bookmark
+  bookingRef: '',
   repeatAlerts: false,
   alertOnStart: true
 };
@@ -125,6 +127,16 @@ export function createSlotBookingRouter({ verifyAdmin, dataDir }) {
         if (!URL_RE.test(v)) errors.push(`${k === 'bookUrl' ? 'Booking link' : 'Change slot link'} must start with http:// or https://`);
         else s[k] = v;
       }
+    }
+    if ('licenceNumber' in input) {
+      const v = str(input.licenceNumber, 30).replace(/\s+/g, '').toUpperCase();
+      if (v && !/^[A-Z0-9]{16}$/.test(v)) errors.push('Driving licence number: 16 letters and numbers, as on the licence card');
+      else s.licenceNumber = v;
+    }
+    if ('bookingRef' in input) {
+      const v = str(input.bookingRef, 30).replace(/\s+/g, '');
+      if (v && !/^\d{6,12}$/.test(v)) errors.push('Test booking reference: the number from the DVSA booking email (usually 8 digits)');
+      else s.bookingRef = v;
     }
     for (const k of ['repeatAlerts', 'alertOnStart', 'paused']) {
       if (k in input) s[k] = !!input[k];

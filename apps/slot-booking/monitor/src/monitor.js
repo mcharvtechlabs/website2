@@ -95,6 +95,8 @@ function loadConfig() {
   brandShort: env('COMPANY_SHORT_NAME', 'Mcharv Techlabs'),
   bookUrl: env('BOOK_URL', 'https://driverpracticaltest.dvsa.gov.uk/application'),
   changeUrl: env('CHANGE_URL', 'https://driverpracticaltest.dvsa.gov.uk/login'),
+  licenceNumber: env('LICENCE_NUMBER'), // shown in alerts, ready to copy into DVSA
+  bookingRef: env('BOOKING_REF'),
   portalUrl: env('PORTAL_URL'),
   portalToken: env('SLOT_AGENT_TOKEN'),
   paused: false,
@@ -114,6 +116,8 @@ function applyRemote(c) {
   if (r.companyShortName) c.brandShort = r.companyShortName;
   if (r.bookUrl) c.bookUrl = r.bookUrl;
   if (r.changeUrl) c.changeUrl = r.changeUrl;
+  if (typeof r.licenceNumber === 'string' && r.licenceNumber) c.licenceNumber = r.licenceNumber;
+  if (typeof r.bookingRef === 'string' && r.bookingRef) c.bookingRef = r.bookingRef;
   if (typeof r.repeatAlerts === 'boolean') c.repeatAlerts = r.repeatAlerts;
   if (typeof r.alertOnStart === 'boolean') c.alertOnStart = r.alertOnStart;
   c.paused = !!r.paused;
@@ -182,6 +186,7 @@ const configSnapshot = () => ({
   intervalMin: cfg.intervalMin, quietStart: cfg.quietStart, quietEnd: cfg.quietEnd,
   emailTo: cfg.to, adminEmail: env('ADMIN_EMAIL'), companyName: cfg.brand, companyShortName: cfg.brandShort,
   bookUrl: cfg.bookUrl, changeUrl: cfg.changeUrl, repeatAlerts: cfg.repeatAlerts, alertOnStart: cfg.alertOnStart,
+  licenceNumber: cfg.licenceNumber, bookingRef: cfg.bookingRef,
 });
 
 // PORTAL_URL may list several addresses (comma separated); on failure the next one is tried
@@ -392,6 +397,12 @@ function slotCardHtml(slots, seen) {
   <div style="padding:20px 24px 12px">
     ${btn(cfg.bookUrl, 'Open Site to book appointment', true)}${btn(cfg.changeUrl, 'Change your slot', false)}
   </div>
+  ${cfg.licenceNumber || cfg.bookingRef ? `<div style="margin:0 24px 16px;padding:14px 16px;background:#f5f7fb;border:1px solid #e6e9f0;border-radius:8px">
+    <div style="font-size:12px;color:#55607a;text-transform:uppercase;letter-spacing:.5px;font-weight:700;margin-bottom:8px">Your details for DVSA</div>
+    ${cfg.licenceNumber ? `<div style="font-size:14px;color:#55607a;margin:4px 0">Driving licence number<br><span style="font-family:Consolas,Menlo,monospace;font-size:18px;font-weight:700;color:#1b2540;letter-spacing:1px;user-select:all">${esc(cfg.licenceNumber)}</span></div>` : ''}
+    ${cfg.bookingRef ? `<div style="font-size:14px;color:#55607a;margin:10px 0 4px">Test booking reference<br><span style="font-family:Consolas,Menlo,monospace;font-size:18px;font-weight:700;color:#1b2540;letter-spacing:1px;user-select:all">${esc(cfg.bookingRef)}</span></div>` : ''}
+    <div style="font-size:12px;color:#8a93a8;margin-top:8px">Tap and hold to copy. On a computer, the "Autofill DVSA" bookmark from the admin page fills both in.</div>
+  </div>` : ''}
   <div style="padding:12px 24px 20px;font-size:12px;color:#8a93a8;border-top:1px solid #e6e9f0">
     Slots can be taken quickly; book as soon as you can.<br>&copy; ${new Date().getFullYear()} ${esc(cfg.brand)}
   </div>
@@ -420,10 +431,13 @@ async function sendSlotAlert(slots, seen) {
   const subject = `${cfg.brandShort}: ${n} new driving test slot${n === 1 ? '' : 's'} - ${first.when}${first.centre ? ` (${first.centre})` : ''}`;
   const text = `${cfg.brand}\n\nDriving test slots available (found ${new Date().toLocaleString('en-GB')}):\n\n`
     + slots.map((x) => `  ${seen.has(x) ? '-    ' : 'NEW  '} ${x}`).join('\n')
-    + `\n\nOpen Site to book appointment: ${cfg.bookUrl}\nTo change the slot use this: ${cfg.changeUrl}\n`;
+    + `\n\nOpen Site to book appointment: ${cfg.bookUrl}\nTo change the slot use this: ${cfg.changeUrl}\n`
+    + (cfg.licenceNumber ? `\nDriving licence number: ${cfg.licenceNumber}` : '')
+    + (cfg.bookingRef ? `\nTest booking reference: ${cfg.bookingRef}\n` : '');
 
   let attachments = [];
-  try {
+  if (!API_MODE) try { // the picture needs a browser, which the server can't run
+
     const png = await renderSlotCard(slots, seen);
     attachments = [{ filename: 'driving-test-slots.png', path: png }];
   } catch (e) {
@@ -494,7 +508,19 @@ const api = (() => {
   try { const s = JSON.parse(fs.readFileSync(API_STATE_FILE, 'utf8')); return { userId: s.userId || '', retryUntil: Number(s.retryUntil) || 0, last: s.last || null, sessionMtime: Number(s.sessionMtime) || 0 }; }
   catch { return { userId: '', retryUntil: 0, last: null, sessionMtime: 0 }; } // last: { slots, at }
 })();
+/** What the admin panel's "View Testi data" window shows: Testi's last fresh answer and the next allowed fetch. */
+function updateTestiStatus() {
+  agent.testi = {
+    fetchedAt: api.last?.at ? new Date(api.last.at).toISOString() : null,
+    nextAllowedAt: api.retryUntil > Date.now() ? new Date(api.retryUntil).toISOString() : null,
+    slots: api.last?.slots || [],
+    raw: api.last?.raw || '',
+  };
+}
+if (API_MODE) updateTestiStatus();
+
 function saveApiState() {
+  updateTestiStatus();
   try {
     const tmp = `${API_STATE_FILE}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(api), { mode: 0o600 });
@@ -612,7 +638,7 @@ async function checkViaApi() {
   }
   const slots = slotsFromApi(r.result);
   if (!slots) throw new Error(`Testi's answer had no centres list (keys: ${Object.keys(r.result || {}).join(', ')})`);
-  api.last = { slots, at: Date.now() };
+  api.last = { slots, at: Date.now(), raw: JSON.stringify(r.result, null, 2).slice(0, 8000) };
   saveApiState();
   return { status: slots.length ? 'found' : 'none', slots, url: `${TESTI}/app` };
 }

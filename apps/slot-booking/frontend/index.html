@@ -93,6 +93,7 @@ input:focus{border-color:var(--gold);}
     <button id="pauseBtn" onclick="togglePause()">Pause</button>
     <button id="loginOpenBtn" style="display:none" onclick="openLogin()">🔑 Sign in to Testi</button>
     <button id="runBtn" style="display:none" onclick="toggleRun()">⏹ Stop monitor</button>
+    <button onclick="window.open('/apps/slot-booking/testi.html', 'testiView', 'width=760,height=860')" title="What Testi sent at each fresh fetch, in a separate window">🧾 View Testi data</button>
   </div>
 </div>
 
@@ -174,6 +175,13 @@ input:focus{border-color:var(--gold);}
         <label class="full">"Change your slot" link
           <input type="url" name="changeUrl" required/>
         </label>
+        <label>Driving licence number
+          <input type="text" name="licenceNumber" maxlength="20" autocomplete="off" placeholder="16 characters" style="text-transform:uppercase"/>
+        </label>
+        <label>Test booking reference
+          <input type="text" name="bookingRef" maxlength="14" inputmode="numeric" autocomplete="off" placeholder="From the DVSA email"/>
+        </label>
+        <div class="full hint">Shown in every slot alert email, ready to copy into DVSA, and used by the Autofill bookmark below.</div>
         <label class="check full"><input type="checkbox" name="alertOnStart"/> Email all current slots each time the monitor starts</label>
         <label class="check full"><input type="checkbox" name="repeatAlerts"/> Email on every check (not just when new slots appear)</label>
         <div class="full" style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap">
@@ -182,6 +190,11 @@ input:focus{border-color:var(--gold);}
         </div>
         <div class="full hint">Changes reach the monitor within about 30 seconds.</div>
       </form>
+      <div id="bookmarkBox" style="margin-top:1.2rem;padding:1rem;border:1px dashed var(--border);border-radius:8px;display:none">
+        <b>⚡ Autofill DVSA</b>
+        <p class="hint" style="margin:.4rem 0 .8rem">Drag this button to your browser's bookmarks bar once. When you open DVSA's "Change your slot" or booking page, click the bookmark and it fills in your licence number and test reference.</p>
+        <a id="dvsaBookmark" href="#" onclick="alert('Drag this button to your bookmarks bar, then click it on the DVSA page.'); return false;" style="display:inline-block;padding:.55rem 1rem;border-radius:6px;background:var(--gold);color:#060D1A;font-weight:700;text-decoration:none">⚡ Autofill DVSA</a>
+      </div>
     </div>
 
     <div class="card">
@@ -277,6 +290,8 @@ function renderBanner() {
   else if (status.state === 'quiet') { icon = '🌙'; title = `Night pause until ${settings.quietEnd}`; detail = `No checks between ${settings.quietStart} and ${settings.quietEnd}.`; }
   else if (status.state === 'checking') { icon = '🔎'; title = 'Checking Testi now…'; }
   else if (status.state === 'waiting') { icon = '✅'; title = `Running${status.mode === 'server' ? ' on the server' : status.host ? ` on ${status.host}` : ''} · next check in ${until(status.nextCheckAt)}`; detail = status.lastStatus ? `Last result: ${status.lastStatus}` : ''; }
+  const T = status.testi;
+  if (T && T.nextAllowedAt && Date.parse(T.nextAllowedAt) > Date.now()) detail += `${detail ? ' · ' : ''}Next fresh Testi list in ${until(T.nextAllowedAt)}`;
   else if (status.state) { title = status.state; }
   if (pendingCommands.checkNow) detail = 'Check requested; the monitor will run it within ~30 seconds. ' + detail;
   $('stateIcon').textContent = icon; $('stateTitle').textContent = title; $('stateDetail').textContent = detail;
@@ -319,6 +334,22 @@ function renderRest() {
   if (atBottom) box.scrollTop = box.scrollHeight;
 
   if (!formDirty) fillForm(settings);
+  renderBookmark(settings);
+}
+
+/** A bookmarklet that fills the licence number and booking reference into DVSA's page. */
+function renderBookmark(s) {
+  const has = s.licenceNumber || s.bookingRef;
+  $('bookmarkBox').style.display = has ? '' : 'none';
+  if (!has) return;
+  const code = `(function(L,R){var setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;`
+    + `function put(el,v){setter.call(el,v);el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));}`
+    + `function about(el){var l=el.labels&&el.labels[0]?el.labels[0].innerText:'';return(el.id+' '+el.name+' '+(el.placeholder||'')+' '+l+' '+(el.getAttribute('aria-label')||'')).toLowerCase();}`
+    + `var n=0;[].slice.call(document.querySelectorAll('input')).forEach(function(el){if(!el.offsetParent||/hidden|checkbox|radio|submit|button/.test(el.type))return;var a=about(el);`
+    + `if(L&&/licen[cs]e/.test(a)){put(el,L);n++;}else if(R&&/reference|application|booking/.test(a)){put(el,R);n++;}});`
+    + `alert(n?'Filled '+n+' box(es). Check them, then continue.':'No licence or reference boxes found on this page. Open the DVSA page first.');})(${JSON.stringify(s.licenceNumber || '')},${JSON.stringify(s.bookingRef || '')})`;
+  const a = $('dvsaBookmark');
+  a.href = 'javascript:' + encodeURIComponent(code);
 }
 
 function fillForm(s) {
