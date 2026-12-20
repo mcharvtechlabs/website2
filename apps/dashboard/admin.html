@@ -442,6 +442,10 @@ main::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px;}
         <span class="sidebar-icon">🛒</span>
         <span>Amazon India ↗</span>
       </a>
+      <a class="sidebar-link" onclick="openExternalApp('gst')" title="Opens in a new tab">
+        <span class="sidebar-icon">🧾</span>
+        <span>GST Portal ↗</span>
+      </a>
     </div>
 
     <div class="sidebar-section">
@@ -707,6 +711,26 @@ main::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px;}
           <div class="app-body">
             <p class="app-desc">Shop on amazon.in for office supplies and equipment. Opens in a new tab, where you sign in with your Amazon account.</p>
             <div class="app-action" onclick="openExternalApp('amazon')">
+              <div class="app-action-text">Open in new tab ↗</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- GST Portal (external site: opens in a new tab) -->
+        <div class="app-card">
+          <div class="app-header">
+            <div class="app-header-left">
+              <div class="app-icon">🧾</div>
+              <div class="app-header-text">
+                <h3>GST Portal</h3>
+                <p>GST returns &amp; filings</p>
+              </div>
+            </div>
+            <div class="app-status">External</div>
+          </div>
+          <div class="app-body">
+            <p class="app-desc">File GST returns, pay tax and check notices on the government GST portal. Opens in a new tab, where you sign in with your GST username and password.</p>
+            <div class="app-action" onclick="openExternalApp('gst')">
               <div class="app-action-text">Open in new tab ↗</div>
             </div>
           </div>
@@ -1119,7 +1143,8 @@ function showSection(sectionName) {
 const EXTERNAL_APPS = {
   airindia: 'https://aibiz.airindia.com/home',
   mail: 'https://mail.hostinger.com/',
-  amazon: 'https://www.amazon.in/?ref_=abn_logo'
+  amazon: 'https://www.amazon.in/?ref_=abn_logo',
+  gst: 'https://services.gst.gov.in/services/login'
 };
 function openExternalApp(name) {
   const url = EXTERNAL_APPS[name];
