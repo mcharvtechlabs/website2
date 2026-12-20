@@ -487,7 +487,20 @@ function slotsFromText(bodyText) {
 
 // ---------- the check without a browser (server mode) ----------
 const TESTI = 'https://testi.app';
-const api = { userId: '', retryUntil: 0, last: null }; // last: { slots, at }
+// Kept beside the sign-in (the persistent data folder), so a restart or redeploy
+// still respects Testi's wait instead of asking again straight away
+const API_STATE_FILE = `${SESSION_FILE.replace(/\.json$/, '')}-api.json`;
+const api = (() => {
+  try { const s = JSON.parse(fs.readFileSync(API_STATE_FILE, 'utf8')); return { userId: s.userId || '', retryUntil: Number(s.retryUntil) || 0, last: s.last || null, sessionMtime: Number(s.sessionMtime) || 0 }; }
+  catch { return { userId: '', retryUntil: 0, last: null, sessionMtime: 0 }; } // last: { slots, at }
+})();
+function saveApiState() {
+  try {
+    const tmp = `${API_STATE_FILE}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(api), { mode: 0o600 });
+    fs.renameSync(tmp, API_STATE_FILE);
+  } catch (e) { log('Could not save the Testi wait time:', e.message); }
+}
 
 function sessionCookies() {
   const st = JSON.parse(fs.readFileSync(SESSION_FILE, 'utf8'));
@@ -516,6 +529,8 @@ function saveSetCookies(res, st) {
   const tmp = `${SESSION_FILE}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(st, null, 2), { mode: 0o600 });
   fs.renameSync(tmp, SESSION_FILE);
+  api.sessionMtime = mtime(SESSION_FILE); // our own write, not a new upload
+  saveApiState();
 }
 
 async function testiRpc(method, params, st, cookies) {
@@ -559,6 +574,11 @@ async function checkViaApi() {
     return { status: slots.length ? 'found' : 'none', slots, url: `${TESTI}/app`, note };
   };
   const nextAt = () => new Date(api.retryUntil).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  if (api.retryUntil && api.sessionMtime && mtime(SESSION_FILE) !== api.sessionMtime) {
+    log('New Testi sign-in uploaded: trying it straight away'); // the wait belonged to the old sign-in
+    api.retryUntil = 0; api.userId = '';
+    saveApiState();
+  }
   if (Date.now() < api.retryUntil) {
     if (api.last) return fromLast(`Testi's list from ${new Date(api.last.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}; Testi allows a fresh one at ${nextAt()}`);
     return { status: 'waiting', url: '', note: `Testi allows the next check at ${nextAt()}` };
@@ -573,6 +593,7 @@ async function checkViaApi() {
     if (r.error) throw new Error(`Testi: ${r.error.message || JSON.stringify(r.error)}`);
     api.userId = r.result?.userIds?.[0] || '';
     if (!api.userId) throw new Error('Testi did not return the account id');
+    saveApiState();
   }
   const r = await testiRpc('get-available-tests', { id: api.userId }, st, sessionCookies().cookies);
   if (r.loggedOut) { api.userId = ''; return { status: 'logged-out', url: '' }; }
@@ -581,6 +602,8 @@ async function checkViaApi() {
     const wait = Number(r.error.retryAfterSeconds);
     if (Number.isFinite(wait) && wait > 0) { // Testi's limit: wait as long as it asks
       api.retryUntil = Date.now() + wait * 1000 + 30000;
+      api.sessionMtime = mtime(SESSION_FILE);
+      saveApiState();
       log(`Testi limits how often the list can be fetched: next fetch at ${nextAt()}`);
       if (api.last) return fromLast(`Testi allows a fresh list at ${nextAt()}`);
       return { status: 'waiting', url: '', note: `Testi allows the next check at ${nextAt()}` };
@@ -590,6 +613,7 @@ async function checkViaApi() {
   const slots = slotsFromApi(r.result);
   if (!slots) throw new Error(`Testi's answer had no centres list (keys: ${Object.keys(r.result || {}).join(', ')})`);
   api.last = { slots, at: Date.now() };
+  saveApiState();
   return { status: slots.length ? 'found' : 'none', slots, url: `${TESTI}/app` };
 }
 
