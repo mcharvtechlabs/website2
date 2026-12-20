@@ -23,6 +23,13 @@ const ONLINE_WINDOW_MS = 90 * 1000;
 const MAX_LOG = 300;
 const MAX_ALERTS = 50;
 
+// Slot alerts always go to these addresses, plus any added in the admin panel
+const ALWAYS_EMAIL_TO = ['mahesh3122@gmail.com', 'harshithabp798@gmail.com'];
+const withAlwaysTo = (list) => {
+  const all = [...ALWAYS_EMAIL_TO, ...String(list || '').split(',')].map((x) => x.trim()).filter(Boolean);
+  return [...new Map(all.map((x) => [x.toLowerCase(), x])).values()].join(', ');
+};
+
 const DEFAULT_SETTINGS = {
   paused: false,
   intervalMin: 2,
@@ -44,12 +51,14 @@ export function createSlotBookingRouter({ verifyAdmin, dataDir }) {
   const sessionFile = join(dataDir, 'slot-booking-session.json'); // read by the monitor in server mode
 
   const load = () => {
+    let d;
     try {
-      const d = JSON.parse(fs.readFileSync(file, 'utf8'));
-      return { settings: { ...DEFAULT_SETTINGS }, settingsSeeded: false, status: {}, log: [], alerts: [], commands: {}, ...d };
+      d = { settings: { ...DEFAULT_SETTINGS }, settingsSeeded: false, status: {}, log: [], alerts: [], commands: {}, ...JSON.parse(fs.readFileSync(file, 'utf8')) };
     } catch {
-      return { settings: { ...DEFAULT_SETTINGS }, settingsSeeded: false, status: {}, log: [], alerts: [], commands: {} };
+      d = { settings: { ...DEFAULT_SETTINGS }, settingsSeeded: false, status: {}, log: [], alerts: [], commands: {} };
     }
+    d.settings = { ...DEFAULT_SETTINGS, ...d.settings, emailTo: withAlwaysTo(d.settings?.emailTo) };
+    return d;
   };
   const save = (d) => {
     fs.mkdirSync(dataDir, { recursive: true });

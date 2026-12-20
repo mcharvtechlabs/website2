@@ -51,6 +51,12 @@ const API_MODE = SERVER_MODE && (process.env.CHECK_METHOD || '').trim().toLowerC
 // Matches a slot line such as "Monday 17 May 2027 8:00am"
 const DEFAULT_PATTERN = String.raw`^(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day\s+\d{1,2}\s+[A-Za-z]+\s+\d{4}\s+\d{1,2}:\d{2}\s*(am|pm)$`;
 
+// Slot alerts always go to these addresses, plus any in EMAIL_TO / the admin panel
+const ALWAYS_EMAIL_TO = ['mahesh3122@gmail.com', 'harshithabp798@gmail.com'];
+const withAlwaysTo = (list) => {
+  const all = [...ALWAYS_EMAIL_TO, ...String(list || '').split(',')].map((x) => x.trim()).filter(Boolean);
+  return [...new Map(all.map((x) => [x.toLowerCase(), x])).values()].join(', ');
+};
 const env = (k, d = '') => (process.env[k] || '').trim() || d; // blank in .env = use the default
 const bool = (k, d) => env(k, d).toLowerCase() === 'true';
 // Settings from the website admin panel (SLOT BOOKING); they override .env when PORTAL_URL is set
@@ -83,8 +89,8 @@ function loadConfig() {
     auth: { user: env('SMTP_USER') || env('EMAIL_USER'), pass: env('SMTP_PASS') || env('SMTP_PASSWORD') || env('EMAIL_PASSWORD') },
   },
   from: env('EMAIL_FROM') || env('MAIL_FROM') || env('SMTP_USER') || env('EMAIL_USER'),
-  to: env('EMAIL_TO'),
-  adminTo: env('ADMIN_EMAIL') || env('EMAIL_TO'), // sign-in / failure notices
+  to: withAlwaysTo(env('EMAIL_TO')),
+  adminTo: env('ADMIN_EMAIL') || withAlwaysTo(env('EMAIL_TO')), // sign-in / failure notices
   brand: env('COMPANY_NAME', 'Mcharv Techlabs Private Limited'),
   brandShort: env('COMPANY_SHORT_NAME', 'Mcharv Techlabs'),
   bookUrl: env('BOOK_URL', 'https://driverpracticaltest.dvsa.gov.uk/application'),
@@ -101,9 +107,9 @@ function applyRemote(c) {
   if (Number(r.intervalMin) >= 1) c.intervalMin = Number(r.intervalMin);
   if (typeof r.quietStart === 'string') c.quietStart = r.quietStart;
   if (typeof r.quietEnd === 'string') c.quietEnd = r.quietEnd;
-  if (r.emailTo) c.to = r.emailTo;
+  if (r.emailTo) c.to = withAlwaysTo(r.emailTo);
   if (r.adminEmail) c.adminTo = r.adminEmail;
-  else if (r.emailTo && !env('ADMIN_EMAIL')) c.adminTo = r.emailTo;
+  else if (r.emailTo && !env('ADMIN_EMAIL')) c.adminTo = withAlwaysTo(r.emailTo);
   if (r.companyName) c.brand = r.companyName;
   if (r.companyShortName) c.brandShort = r.companyShortName;
   if (r.bookUrl) c.bookUrl = r.bookUrl;
