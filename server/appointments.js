@@ -10,6 +10,9 @@
  *   POST/PUT/DELETE /api/admin/appointments-services[/:id]    admin: service list
  *   PUT    /api/admin/appointments-settings        admin: save settings
  *   POST   /api/admin/appointments-settings/test   admin: send a test email
+ *   POST   /api/admin/appointments-settings/calendar-link  admin: new calendar feed link
+ *   GET    /api/appointments/calendar/:token.ics   calendar feed (secret link) that
+ *                                                  Google Calendar subscribes to
  *
  * Emails go to the owner (settings.notifyEmail) and, when the appointment has
  * "notifyCustomer" set and an email address, to the customer too.
@@ -18,6 +21,11 @@
  * The browser sends startAt (the absolute time of date + time in the owner's
  * time zone) and its time zone, so reminders fire correctly whatever time zone
  * the server runs in.
+ *
+ * Payments: each appointment has an amount and a paid flag (with method and
+ * paid date). Google Calendar: emails carry an "Add to Google Calendar"
+ * button, and Settings gives a secret feed link that Google Calendar can
+ * subscribe to, so every appointment shows up there and stays in step.
  */
 import express from 'express';
 import fs from 'fs';
@@ -26,6 +34,8 @@ import { join } from 'path';
 
 const REMINDER_CHOICES = [10080, 2880, 1440, 240, 120, 60, 30, 15]; // minutes before
 const STATUSES = ['scheduled', 'completed', 'cancelled'];
+const PAYMENT_METHODS = ['', 'cash', 'upi', 'card', 'bank', 'other'];
+const METHOD_LABELS = { cash: 'Cash', upi: 'UPI', card: 'Card', bank: 'Bank transfer', other: 'Other' };
 
 const DEFAULT_SETTINGS = {
   notifyEmail: '',
@@ -39,6 +49,7 @@ const DEFAULT_SETTINGS = {
 const str = (v, max = 200) => String(v ?? '').trim().slice(0, max);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const isEmail = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
+const newToken = () => crypto.randomBytes(18).toString('base64url');
 const validTz = (tz) => { try { new Intl.DateTimeFormat('en', { timeZone: tz }); return true; } catch { return false; } };
 
 export function createAppointmentsRouter({ verifyAdmin, dataDir, sendEmail }) {
@@ -53,14 +64,17 @@ export function createAppointmentsRouter({ verifyAdmin, dataDir, sendEmail }) {
       d = {};
     }
     d = { appointments: [], ...d, settings: { ...DEFAULT_SETTINGS, ...(d.settings || {}) } };
+    let changed = false;
+    if (!d.settings.calendarToken) { d.settings.calendarToken = newToken(); changed = true; }
     // Older files had no customer/service lists: build them from the appointments
     if (!Array.isArray(d.customers) || !Array.isArray(d.services)) {
       d.customers = Array.isArray(d.customers) ? d.customers : [];
       d.services = Array.isArray(d.services) ? d.services : [];
       for (const a of d.appointments) linkCustomer(d, a);
       for (const a of d.appointments) linkService(d, a);
-      if (d.appointments.length) save(d); // keep the new ids stable
+      if (d.appointments.length) changed = true; // keep the new ids stable
     }
+    if (changed) save(d);
     return d;
   };
   const save = (d) => {
@@ -154,9 +168,21 @@ export function createAppointmentsRouter({ verifyAdmin, dataDir, sendEmail }) {
       notifyCustomer: Boolean(body.notifyCustomer ?? existing.notifyCustomer ?? false),
       startAt: str(body.startAt ?? existing.startAt, 40),
       customerId: str(body.customerId !== undefined ? body.customerId : existing.customerId, 40),
-      timeZone: str(body.timeZone ?? existing.timeZone, 60)
+      timeZone: str(body.timeZone ?? existing.timeZone, 60),
+      amount: body.amount !== undefined ? body.amount : existing.amount ?? '',
+      paid: Boolean(body.paid ?? existing.paid ?? false),
+      paymentMethod: str(body.paymentMethod ?? existing.paymentMethod ?? '', 10),
+      paidAt: str(body.paidAt ?? existing.paidAt ?? '', 40)
     };
     const errors = [];
+    if (a.amount === '' || a.amount === null) a.amount = '';
+    else {
+      a.amount = Math.round(Number(a.amount) * 100) / 100;
+      if (!Number.isFinite(a.amount) || a.amount < 0) errors.push('Amount is not valid');
+    }
+    if (!PAYMENT_METHODS.includes(a.paymentMethod)) a.paymentMethod = 'other';
+    if (!a.paid) { a.paymentMethod = ''; a.paidAt = ''; }
+    else if (!a.paidAt || Number.isNaN(Date.parse(a.paidAt))) a.paidAt = new Date().toISOString();
     if (!a.customerName) errors.push('Customer name is required');
     if (!a.service) errors.push('Service is required');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(a.date)) errors.push('Date is required');
@@ -198,26 +224,76 @@ export function createAppointmentsRouter({ verifyAdmin, dataDir, sendEmail }) {
     return `in ${Math.round(h / 24)} days`;
   };
 
-  function ics(a, settings, method = 'REQUEST') {
-    const fmt = (t) => new Date(t).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const money = (n, settings) =>
+    n === '' || n === null || n === undefined ? '' : `${settings.currency || ''}${Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+  const paymentLine = (a, settings) => {
+    if (a.amount === '' || a.amount === undefined) return a.paid ? 'Paid' : '';
+    return `${money(a.amount, settings)} - ${a.paid ? `Paid${a.paymentMethod ? ` (${METHOD_LABELS[a.paymentMethod]})` : ''}` : 'Not paid yet'}`;
+  };
+  const icsTime = (t) => new Date(t).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+
+  // forOwner: include contact details and payment (the owner's own copy)
+  const eventDetails = (a, settings, forOwner = true) => [
+    forOwner && a.customerPhone && `Phone: ${a.customerPhone}`,
+    forOwner && a.customerEmail && `Email: ${a.customerEmail}`,
+    paymentLine(a, settings) && `Payment: ${paymentLine(a, settings)}`,
+    a.notes
+  ].filter(Boolean).join('\n');
+
+  const eventTitle = (a, forOwner = true) => (forOwner ? `${a.service} - ${a.customerName}` : a.service);
+
+  /** "Add to Google Calendar" link: opens Google Calendar with the event filled in */
+  function googleLink(a, settings, forOwner = true) {
     const end = Date.parse(a.startAt) + a.durationMin * 60000;
-    const e = (s) => String(s || '').replace(/([,;\\])/g, '\\$1').replace(/\n/g, '\\n');
-    return [
-      'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Mcharv Techlabs//Appointments//EN', `METHOD:${method}`,
-      'BEGIN:VEVENT',
-      `UID:${a.id}@appointments`,
-      `DTSTAMP:${fmt(Date.now())}`,
-      `DTSTART:${fmt(a.startAt)}`,
-      `DTEND:${fmt(end)}`,
-      `SUMMARY:${e(`${a.service} - ${a.customerName}`)}`,
-      a.location ? `LOCATION:${e(a.location)}` : '',
-      `DESCRIPTION:${e([a.customerPhone && `Phone: ${a.customerPhone}`, a.customerEmail && `Email: ${a.customerEmail}`, a.notes].filter(Boolean).join('\n'))}`,
-      method === 'CANCEL' ? 'STATUS:CANCELLED' : 'STATUS:CONFIRMED',
-      'END:VEVENT', 'END:VCALENDAR', ''
-    ].filter(Boolean).join('\r\n');
+    const q = new URLSearchParams({
+      action: 'TEMPLATE',
+      text: forOwner ? eventTitle(a) : `${a.service} - ${settings.businessName}`,
+      dates: `${icsTime(a.startAt)}/${icsTime(end)}`,
+      details: eventDetails(a, settings, forOwner)
+    });
+    if (a.location) q.set('location', a.location);
+    return `https://calendar.google.com/calendar/render?${q}`;
   }
 
-  function emailHtml(heading, intro, a, settings, accent = '#D4A032') {
+  const icsEsc = (s) => String(s || '').replace(/([,;\\])/g, '\\$1').replace(/\n/g, '\\n');
+  // Lines longer than 75 bytes are folded, as the calendar format requires
+  const fold = (line) => {
+    const out = [];
+    let cur = '';
+    for (const ch of line) {
+      if (Buffer.byteLength(cur + ch) > (out.length ? 74 : 75)) { out.push(cur); cur = ''; }
+      cur += ch;
+    }
+    out.push(cur);
+    return out.join('\r\n ');
+  };
+
+  function vevent(a, settings, { cancelled = false, forOwner = true } = {}) {
+    const end = Date.parse(a.startAt) + a.durationMin * 60000;
+    return [
+      'BEGIN:VEVENT',
+      `UID:${a.id}@appointments`,
+      `DTSTAMP:${icsTime(a.updatedAt || Date.now())}`,
+      `LAST-MODIFIED:${icsTime(a.updatedAt || Date.now())}`,
+      `DTSTART:${icsTime(a.startAt)}`,
+      `DTEND:${icsTime(end)}`,
+      `SUMMARY:${icsEsc((cancelled ? 'Cancelled: ' : '') + eventTitle(a, forOwner))}`,
+      a.location ? `LOCATION:${icsEsc(a.location)}` : '',
+      `DESCRIPTION:${icsEsc(eventDetails(a, settings, forOwner))}`,
+      cancelled ? 'STATUS:CANCELLED' : 'STATUS:CONFIRMED',
+      'END:VEVENT'
+    ].filter(Boolean).map(fold);
+  }
+
+  function ics(a, settings, method = 'REQUEST', forOwner = true) {
+    return [
+      'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Mcharv Techlabs//Appointments//EN', `METHOD:${method}`,
+      ...vevent(a, settings, { cancelled: method === 'CANCEL', forOwner }),
+      'END:VCALENDAR', ''
+    ].join('\r\n');
+  }
+
+  function emailHtml(heading, intro, a, settings, accent = '#D4A032', { forOwner = true, calendar = true } = {}) {
     const rows = [
       ['Customer', a.customerName],
       ['Service', a.service],
@@ -226,8 +302,13 @@ export function createAppointmentsRouter({ verifyAdmin, dataDir, sendEmail }) {
       a.location && ['Location', a.location],
       a.customerPhone && ['Phone', a.customerPhone],
       a.customerEmail && ['Email', a.customerEmail],
+      paymentLine(a, settings) && ['Payment', paymentLine(a, settings)],
       a.notes && ['Notes', a.notes]
     ].filter(Boolean);
+    const button = calendar
+      ? `<p style="margin:22px 0 0;"><a href="${esc(googleLink(a, settings, forOwner))}" style="display:inline-block;background:#1a73e8;color:#ffffff;text-decoration:none;font-weight:bold;font-size:14px;padding:11px 18px;border-radius:6px;">&#128197; Add to Google Calendar</a></p>
+<p style="margin:8px 0 0;color:#7a8a9a;font-size:12px;">Using another calendar? Open the attached appointment.ics file.</p>`
+      : '';
     return `<!DOCTYPE html><html><body style="margin:0;background:#f4f1ea;font-family:Arial,Helvetica,sans-serif;">
 <table width="100%" cellpadding="0" cellspacing="0" style="padding:24px 12px;"><tr><td align="center">
 <table width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#fff;border-radius:10px;overflow:hidden;border:1px solid #e5dfd2;">
@@ -238,10 +319,11 @@ export function createAppointmentsRouter({ verifyAdmin, dataDir, sendEmail }) {
 <table width="100%" cellpadding="0" cellspacing="0" style="font-size:14px;">
 ${rows.map(([k, v]) => `<tr><td style="padding:8px 0;color:#7a8a9a;width:110px;vertical-align:top;border-bottom:1px solid #f0ece4;">${esc(k)}</td><td style="padding:8px 0;color:#0C1E35;font-weight:bold;border-bottom:1px solid #f0ece4;white-space:pre-wrap;">${esc(v)}</td></tr>`).join('')}
 </table>
+${button}
 </td></tr></table></td></tr></table></body></html>`;
   }
 
-  const emailText = (intro, a, settings) => `${intro}\n\n` + [
+  const emailText = (intro, a, settings, { forOwner = true, calendar = true } = {}) => `${intro}\n\n` + [
     `Customer: ${a.customerName}`,
     `Service:  ${a.service}`,
     `When:     ${when(a, settings)}`,
@@ -249,8 +331,9 @@ ${rows.map(([k, v]) => `<tr><td style="padding:8px 0;color:#7a8a9a;width:110px;v
     a.location && `Location: ${a.location}`,
     a.customerPhone && `Phone:    ${a.customerPhone}`,
     a.customerEmail && `Email:    ${a.customerEmail}`,
+    paymentLine(a, settings) && `Payment:  ${paymentLine(a, settings)}`,
     a.notes && `Notes:    ${a.notes}`
-  ].filter(Boolean).join('\n');
+  ].filter(Boolean).join('\n') + (calendar ? `\n\nAdd to Google Calendar: ${googleLink(a, settings, forOwner)}` : '');
 
   /** kind: created | updated | cancelled | deleted | reminder */
   async function notify(kind, a, settings) {
@@ -275,16 +358,19 @@ ${rows.map(([k, v]) => `<tr><td style="padding:8px 0;color:#7a8a9a;width:110px;v
     };
 
     const method = kind === 'cancelled' || kind === 'deleted' ? 'CANCEL' : 'REQUEST';
-    const attach = kind === 'reminder' ? [] : [{ filename: 'appointment.ics', content: ics(a, settings, method), contentType: `text/calendar; method=${method}` }];
+    const calendar = method !== 'CANCEL'; // no "Add to Google Calendar" on cancellations
+    const attach = (forOwner) => kind === 'reminder' ? [] : [{ filename: 'appointment.ics', content: ics(a, settings, method, forOwner), contentType: `text/calendar; method=${method}` }];
+    const ownerOpts = { forOwner: true, calendar };
+    const customerOpts = { forOwner: false, calendar };
     const sends = [];
     const sent = [];
     if (owner) {
       const [subject, heading, intro, accent] = owners[kind];
-      sends.push(sendEmail({ to: owner, subject, text: emailText(intro, a, settings), html: emailHtml(heading, intro, a, settings, accent), attachments: attach }).then(() => sent.push(owner)));
+      sends.push(sendEmail({ to: owner, subject, text: emailText(intro, a, settings, ownerOpts), html: emailHtml(heading, intro, a, settings, accent, ownerOpts), attachments: attach(true) }).then(() => sent.push(owner)));
     }
     if (toCustomer) {
       const [subject, heading, intro, accent] = customers[kind];
-      sends.push(sendEmail({ to: a.customerEmail, subject, text: emailText(intro, a, settings), html: emailHtml(heading, intro, a, settings, accent), attachments: attach }).then(() => sent.push(a.customerEmail)));
+      sends.push(sendEmail({ to: a.customerEmail, subject, text: emailText(intro, a, settings, customerOpts), html: emailHtml(heading, intro, a, settings, accent, customerOpts), attachments: attach(false) }).then(() => sent.push(a.customerEmail)));
     }
     const results = await Promise.allSettled(sends);
     const failed = results.filter((r) => r.status === 'rejected').map((r) => r.reason?.message || String(r.reason));
@@ -342,6 +428,31 @@ ${rows.map(([k, v]) => `<tr><td style="padding:8px 0;color:#7a8a9a;width:110px;v
     d.customers.sort(byName);
     d.services.sort(byName);
     res.json({ ...d, reminderChoices: REMINDER_CHOICES, ownerEmail: ownerEmail(d.settings) });
+  });
+
+  // Calendar feed for Google Calendar ("From URL"). The secret token is the
+  // only protection, like Google's own "secret address in iCal format".
+  router.get('/api/appointments/calendar/:token.ics', (req, res) => {
+    const d = load();
+    const a = Buffer.from(String(req.params.token));
+    const b = Buffer.from(d.settings.calendarToken);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return res.status(404).send('Not found');
+    const lines = [
+      'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Mcharv Techlabs//Appointments//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+      fold(`X-WR-CALNAME:${icsEsc(`${d.settings.businessName} appointments`)}`),
+      'X-PUBLISHED-TTL:PT1H', 'REFRESH-INTERVAL;VALUE=DURATION:PT1H'
+    ];
+    for (const appt of d.appointments) lines.push(...vevent(appt, d.settings, { cancelled: appt.status === 'cancelled' }));
+    lines.push('END:VCALENDAR', '');
+    res.set({ 'Content-Type': 'text/calendar; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Disposition': 'inline; filename="appointments.ics"' });
+    res.send(lines.join('\r\n'));
+  });
+
+  router.post('/api/admin/appointments-settings/calendar-link', requireAdmin, (req, res) => {
+    const d = load();
+    d.settings.calendarToken = newToken();
+    save(d);
+    res.json({ settings: d.settings });
   });
 
   router.post('/api/admin/appointments', requireAdmin, (req, res) => {

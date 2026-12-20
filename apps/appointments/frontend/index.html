@@ -105,6 +105,13 @@ tr:last-child td{border-bottom:0;}
 td.m{color:var(--muted);font-size:.88rem;}
 td a{color:var(--blue);text-decoration:none;}
 td .sm{font-size:.8rem;color:var(--muted);margin-top:.15rem;}
+.badge.paid{background:rgba(61,214,140,.12);color:var(--green);}
+.badge.unpaid{background:rgba(255,107,107,.12);color:var(--red);}
+.amt{font-weight:700;color:var(--white);}
+button.gcal{border-color:#6FB7FF;color:#6FB7FF;}
+button.gcal:hover{background:rgba(111,183,255,.1);}
+.feed{display:flex;gap:.5rem;}
+.feed input{font-size:.8rem;}
 .selected-hint{font-size:.78rem;color:var(--green);text-transform:none;letter-spacing:0;font-weight:500;min-height:1em;}
 </style>
 </head>
@@ -137,6 +144,7 @@ td .sm{font-size:.8rem;color:var(--muted);margin-top:.15rem;}
   <div class="tile" onclick="setFilter('week')"><div class="v" id="stWeek">0</div><div class="l">Next 7 days</div></div>
   <div class="tile" onclick="setFilter('upcoming')"><div class="v" id="stUpcoming">0</div><div class="l">Upcoming</div></div>
   <div class="tile" onclick="setFilter('completed')"><div class="v" id="stDone">0</div><div class="l">Completed</div></div>
+  <div class="tile" onclick="setFilter('unpaid')"><div class="v" id="stDue">0</div><div class="l" id="stDueL">Payment due</div></div>
 </div>
 
 <div class="toolbar">
@@ -147,6 +155,7 @@ td .sm{font-size:.8rem;color:var(--muted);margin-top:.15rem;}
     <button class="tab" data-f="past">Past</button>
     <button class="tab" data-f="completed">Completed</button>
     <button class="tab" data-f="cancelled">Cancelled</button>
+    <button class="tab" data-f="unpaid">Unpaid</button>
     <button class="tab" data-f="all">All</button>
   </div>
   <input class="search" id="search" type="search" placeholder="Search customer, service, phone…"/>
@@ -202,6 +211,19 @@ td .sm{font-size:.8rem;color:var(--muted);margin-top:.15rem;}
       </label>
       <label class="full">Location / meeting link<input name="location" maxlength="200" placeholder="Office, address or video link"/></label>
       <label class="full">Notes<textarea name="notes" maxlength="2000"></textarea></label>
+
+      <div class="section-label">Payment</div>
+      <label>Amount <span class="hint" id="amtCur"></span><input name="amount" type="number" min="0" step="0.01" placeholder="Optional"/>
+        <span class="hint" id="amtHint"></span></label>
+      <label>Payment method
+        <select name="paymentMethod" id="payMethod">
+          <option value="">Not specified</option><option value="cash">Cash</option><option value="upi">UPI</option>
+          <option value="card">Card</option><option value="bank">Bank transfer</option><option value="other">Other</option>
+        </select>
+      </label>
+      <label class="check full"><input type="checkbox" name="paid" id="paidBox"/> Payment received</label>
+
+      <div class="section-label">Notifications</div>
       <label class="check full"><input type="checkbox" name="notifyCustomer"/> Email the customer too (confirmation, changes and reminders)</label>
       <div class="hint full" id="reminderHint"></div>
     </form>
@@ -290,6 +312,19 @@ td .sm{font-size:.8rem;color:var(--muted);margin-top:.15rem;}
       <label>Currency symbol<input id="sCurrency" maxlength="4" placeholder="₹"/></label>
       <label>Time zone<input id="sTz" readonly/>
         <span class="hint">Taken from this device; used for email times.</span></label>
+      <div class="section-label">Google Calendar sync</div>
+      <div class="full hint" style="font-size:.88rem;line-height:1.5">
+        Subscribe once and every appointment shows up in your Google Calendar: new ones, changes and cancellations.
+        Google refreshes subscribed calendars on its own schedule, usually every few hours. Each email also has an
+        <b>Add to Google Calendar</b> button for adding one appointment straight away.
+      </div>
+      <label class="full">Your private calendar link
+        <div class="feed"><input id="sFeed" readonly/><button type="button" class="icon-btn" onclick="copyFeed()">📋 Copy</button></div>
+        <span class="hint" id="sFeedHint">Keep it private: anyone with the link can see your appointments.</span></label>
+      <div class="full actions">
+        <button type="button" class="gcal" onclick="subscribeGoogle()">📅 Add to Google Calendar</button>
+        <button type="button" class="danger" onclick="newFeedLink()">↻ New link</button>
+      </div>
     </div>
     <div class="dialog-foot">
       <span class="msg" id="settingsMsg"></span>
@@ -373,9 +408,13 @@ function matches(a, f, now) {
     case 'past': return end < now && a.status !== 'cancelled';
     case 'completed': return a.status === 'completed';
     case 'cancelled': return a.status === 'cancelled';
+    case 'unpaid': return isDue(a);
     default: return true;
   }
 }
+
+const hasAmount = (a) => a.amount !== '' && a.amount !== undefined && a.amount !== null;
+const isDue = (a) => a.status !== 'cancelled' && hasAmount(a) && a.amount > 0 && !a.paid;
 
 function setFilter(f) { filter = f; render(); }
 
@@ -386,6 +425,10 @@ function render() {
   $('stWeek').textContent = list.filter((a) => matches(a, 'week', now)).length;
   $('stUpcoming').textContent = list.filter((a) => matches(a, 'upcoming', now)).length;
   $('stDone').textContent = list.filter((a) => a.status === 'completed').length;
+  const due = list.filter(isDue);
+  const dueTotal = due.reduce((t, a) => t + Number(a.amount), 0);
+  $('stDue').textContent = due.length ? money(dueTotal) : '0';
+  $('stDueL').textContent = due.length ? `Payment due · ${due.length} appointment${due.length > 1 ? 's' : ''}` : 'Payment due';
   document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.f === filter));
 
   const next = list.find((a) => matches(a, 'upcoming', now));
@@ -397,8 +440,8 @@ function render() {
 
   const q = $('search').value.trim().toLowerCase();
   let rows = list.filter((a) => matches(a, filter, now));
-  if (q) rows = rows.filter((a) => [a.customerName, a.service, a.customerPhone, a.customerEmail, a.location, a.notes].join(' ').toLowerCase().includes(q));
-  if (['past', 'completed', 'cancelled', 'all'].includes(filter)) rows = [...rows].reverse();
+  if (q) rows = rows.filter((a) => [a.customerName, a.service, a.customerPhone, a.customerEmail, a.location, a.notes, a.paid ? 'paid' : 'unpaid'].join(' ').toLowerCase().includes(q));
+  if (['past', 'completed', 'cancelled', 'all', 'unpaid'].includes(filter)) rows = [...rows].reverse();
 
   if (!rows.length) {
     $('list').innerHTML = `<div class="empty"><div class="big">📭</div>${q ? 'No appointments match your search.' : 'No appointments here.'}<div style="margin-top:1rem"><button class="primary" onclick="openForm()">+ New appointment</button></div></div>`;
@@ -418,7 +461,11 @@ function rowHtml(a, now) {
   const t = Date.parse(a.startAt);
   const soon = a.status === 'scheduled' && t > now && t - now < 2 * 3600000;
   const badge = a.status !== 'scheduled' ? `<span class="badge ${a.status}">${a.status}</span>` : soon ? `<span class="badge soon">Soon</span>` : '';
+  const pay = hasAmount(a)
+    ? `<span class="amt">${esc(money(a.amount))}</span><span class="badge ${a.paid ? 'paid' : 'unpaid'}">${a.paid ? `Paid${a.paymentMethod ? ' · ' + esc(METHODS[a.paymentMethod]) : ''}` : 'Unpaid'}</span>`
+    : a.paid ? `<span class="badge paid">Paid</span>` : '';
   const meta = [
+    pay && `💰 ${pay}`,
     a.customerPhone && `📞 <a href="tel:${esc(a.customerPhone.replace(/[^\d+]/g, ''))}">${esc(a.customerPhone)}</a>`,
     a.customerEmail && `✉ <a href="mailto:${esc(a.customerEmail)}">${esc(a.customerEmail)}</a>`,
     a.location && `📍 ${esc(a.location)}`,
@@ -431,6 +478,8 @@ function rowHtml(a, now) {
     <div class="row-actions">
       <button class="icon-btn" onclick="openForm('${id}')" title="Edit">✏ Edit</button>
       <button class="icon-btn wa" onclick="openWhatsApp('${id}')" title="Share on WhatsApp">💬 WhatsApp</button>
+      ${a.status !== 'cancelled' ? `<button class="icon-btn gcal" onclick="window.open(googleLink(data.appointments.find((x) => x.id === '${id}')), '_blank', 'noopener')" title="Add to Google Calendar">📅 Google</button>` : ''}
+      ${a.status !== 'cancelled' && (hasAmount(a) || a.paid) ? `<button class="icon-btn" onclick="togglePaid('${id}')" title="${a.paid ? 'Mark as not paid' : 'Mark payment received'}">${a.paid ? '↺ Unpaid' : '💰 Paid'}</button>` : ''}
       ${a.status === 'scheduled' ? `<button class="icon-btn" onclick="remind('${id}', this)" title="Email a reminder now">🔔 Remind</button>
       <button class="icon-btn" onclick="setStatus('${id}','completed')" title="Mark as done">✓ Done</button>` : `<button class="icon-btn" onclick="setStatus('${id}','scheduled')" title="Back to scheduled">↺ Reopen</button>`}
       <button class="icon-btn danger" onclick="removeAppt('${id}')" title="Delete">🗑</button>
@@ -443,6 +492,7 @@ function openForm(id, prefill = {}) {
   editingId = id || null;
   const f = $('apptForm');
   f.reset();
+  f.elements.amount.dataset.auto = '';
   $('formMsg').textContent = '';
   const a = id && data.appointments.find((x) => x.id === id);
   $('formTitle').textContent = a ? 'Edit appointment' : 'New appointment';
@@ -453,6 +503,9 @@ function openForm(id, prefill = {}) {
     dur.value = a.durationMin;
     f.elements.notifyCustomer.checked = !!a.notifyCustomer;
     f.elements.customerId.value = a.customerId || '';
+    f.elements.amount.value = hasAmount(a) ? a.amount : '';
+    f.elements.paid.checked = !!a.paid;
+    f.elements.paymentMethod.value = a.paymentMethod || '';
   } else {
     f.elements.customerId.value = '';
     const d = new Date(Date.now() + 3600000);
@@ -465,7 +518,8 @@ function openForm(id, prefill = {}) {
     const sv = prefill.serviceId && data.services.find((x) => x.id === prefill.serviceId);
     if (sv) { f.elements.service.value = sv.name; onServiceInput(true); }
   }
-  updateCustHint(); onServiceInput(false);
+  updateCustHint(); onServiceInput(false); updatePayUi();
+  $('amtCur').textContent = data.settings.currency ? `(${data.settings.currency})` : '';
   const offs = data.settings.reminderOffsets || [];
   $('reminderHint').textContent = `You'll get an email for new, changed and cancelled appointments${offs.length ? `, plus reminders ${offs.map(offLabel).join(' and ')} before` : ''} (to ${data.ownerEmail || 'the address set in Settings'}).`;
   openModal('formModal');
@@ -478,7 +532,10 @@ async function saveAppt() {
   const v = Object.fromEntries(new FormData(f));
   const start = new Date(`${v.date}T${v.time}`);
   if (Number.isNaN(start.getTime())) { $('formMsg').textContent = 'Check the date and time'; $('formMsg').className = 'msg err'; return; }
-  const body = { ...v, durationMin: Number(v.durationMin), notifyCustomer: f.elements.notifyCustomer.checked, startAt: start.toISOString(), timeZone: TZ };
+  const body = {
+    ...v, durationMin: Number(v.durationMin), notifyCustomer: f.elements.notifyCustomer.checked, startAt: start.toISOString(), timeZone: TZ,
+    amount: v.amount === '' ? '' : Number(v.amount), paid: f.elements.paid.checked, paymentMethod: f.elements.paid.checked ? v.paymentMethod : ''
+  };
   $('saveBtn').disabled = true;
   try {
     if (editingId) await api(`${API}/${encodeURIComponent(editingId)}`, { method: 'PUT', body: JSON.stringify(body) });
@@ -499,6 +556,40 @@ async function setStatus(id, status) {
     toast(status === 'completed' ? 'Marked as done' : 'Moved back to scheduled');
     await load();
   } catch (e) { toast(e.message, true); }
+}
+
+async function togglePaid(id) {
+  const a = data.appointments.find((x) => x.id === id);
+  if (!a) return;
+  try {
+    await api(`${API}/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ paid: !a.paid }) });
+    toast(a.paid ? 'Marked as not paid' : `Payment received${hasAmount(a) ? `: ${money(a.amount)}` : ''}`);
+    await load();
+  } catch (e) { toast(e.message, true); }
+}
+
+const METHODS = { cash: 'Cash', upi: 'UPI', card: 'Card', bank: 'Bank transfer', other: 'Other' };
+const paymentText = (a) => hasAmount(a) ? `${money(a.amount)} (${a.paid ? `paid${a.paymentMethod ? ', ' + METHODS[a.paymentMethod] : ''}` : 'not paid yet'})` : a.paid ? 'Paid' : '';
+
+// Opens Google Calendar with this appointment filled in
+function googleLink(a) {
+  const t = (ms) => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const start = Date.parse(a.startAt);
+  const q = new URLSearchParams({
+    action: 'TEMPLATE',
+    text: `${a.service} - ${a.customerName}`,
+    dates: `${t(start)}/${t(start + a.durationMin * 60000)}`,
+    details: [a.customerPhone && `Phone: ${a.customerPhone}`, a.customerEmail && `Email: ${a.customerEmail}`, paymentText(a) && `Payment: ${paymentText(a)}`, a.notes].filter(Boolean).join('\n')
+  });
+  if (a.location) q.set('location', a.location);
+  return `https://calendar.google.com/calendar/render?${q}`;
+}
+
+function updatePayUi() {
+  const f = $('apptForm');
+  $('payMethod').disabled = !f.elements.paid.checked;
+  const sv = data.services.find((x) => x.name.toLowerCase() === f.elements.service.value.trim().toLowerCase());
+  $('amtHint').textContent = sv && sv.price !== '' && f.elements.amount.value === '' ? `Service price: ${money(sv.price)}` : '';
 }
 
 async function removeAppt(id) {
@@ -535,6 +626,7 @@ function waMessage(a) {
     `⏱ ${fmtDur(a.durationMin)}`,
     a.location && `📍 ${a.location}`,
     a.customerPhone && `📞 ${a.customerPhone}`,
+    paymentText(a) && `💰 ${paymentText(a)}`,
     a.notes && `📝 ${a.notes}`,
     '',
     `— ${data.settings.businessName || ''}`
@@ -590,7 +682,35 @@ function openSettings() {
   $('sReminders').innerHTML = (data.reminderChoices || []).map((m) =>
     `<label class="check"><input type="checkbox" value="${m}" ${(s.reminderOffsets || []).includes(m) ? 'checked' : ''}/> ${offLabel(m)} before</label>`).join('');
   $('settingsMsg').textContent = '';
+  showFeed();
   openModal('settingsModal');
+}
+
+const feedUrl = () => `${location.origin}/api/appointments/calendar/${data.settings.calendarToken}.ics`;
+function showFeed() {
+  $('sFeed').value = feedUrl();
+  const local = /^(localhost|127\.|\[::1\])/.test(location.hostname);
+  $('sFeedHint').textContent = local
+    ? 'This is your local copy: Google can only reach the live website. Open Settings on the live site to subscribe.'
+    : 'Keep it private: anyone with the link can see your appointments.';
+}
+async function copyFeed() {
+  try { await navigator.clipboard.writeText($('sFeed').value); toast('Link copied'); }
+  catch { $('sFeed').select(); document.execCommand('copy'); toast('Link copied'); }
+}
+function subscribeGoogle() {
+  // Google Calendar opens "Add calendar from URL" with the link filled in
+  const webcal = feedUrl().replace(/^https?:/, 'webcal:');
+  window.open(`https://calendar.google.com/calendar/r?cid=${encodeURIComponent(webcal)}`, '_blank', 'noopener');
+}
+async function newFeedLink() {
+  if (!confirm('Make a new calendar link?\n\nThe old link stops working, so calendars subscribed to it stop updating. You then subscribe again with the new link (and can remove the old calendar from Google).')) return;
+  try {
+    const r = await api(`${SAPI}/calendar-link`, { method: 'POST' });
+    data.settings = r.settings;
+    showFeed();
+    toast('New calendar link made');
+  } catch (e) { toast(e.message, true); }
 }
 
 async function saveSettings() {
@@ -677,13 +797,19 @@ function onServiceInput(setDuration) {
     const dur = f.elements.durationMin;
     if (![...dur.options].some((o) => +o.value === sv.durationMin)) dur.add(new Option(fmtDur(sv.durationMin), sv.durationMin));
     dur.value = sv.durationMin;
+    // Fill the amount from the service price, unless one was typed in
+    const amt = f.elements.amount;
+    if (sv.price !== '' && (amt.value === '' || amt.dataset.auto === '1')) { amt.value = sv.price; amt.dataset.auto = '1'; }
   }
+  if (setDuration) updatePayUi();
   $('svcHint').textContent = sv ? `✓ Saved service${sv.price !== '' ? ` · ${money(sv.price)}` : ''}` : name ? '+ New service: will be added to your service list' : '';
   $('svcHint').style.color = sv ? 'var(--green)' : 'var(--gold2)';
 }
 
 $('apptForm').elements.customerName.addEventListener('input', onCustomerInput);
 $('apptForm').elements.service.addEventListener('input', () => onServiceInput(true));
+$('apptForm').elements.amount.addEventListener('input', (e) => { e.target.dataset.auto = ''; updatePayUi(); });
+$('paidBox').addEventListener('change', updatePayUi);
 
 // ---------- views ----------
 function setView(v) {
