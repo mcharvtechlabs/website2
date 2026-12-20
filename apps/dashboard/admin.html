@@ -430,6 +430,14 @@ main::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px;}
         <span class="sidebar-icon">📅</span>
         <span>Appointments</span>
       </a>
+      <a class="sidebar-link" onclick="openExternalApp('airindia')" title="Opens in a new tab">
+        <span class="sidebar-icon">✈️</span>
+        <span>Air India AIBiz ↗</span>
+      </a>
+      <a class="sidebar-link" onclick="openExternalApp('mail')" title="Opens in a new tab">
+        <span class="sidebar-icon">✉️</span>
+        <span>Hostinger Mail ↗</span>
+      </a>
     </div>
 
     <div class="sidebar-section">
@@ -636,6 +644,46 @@ main::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px;}
             <p class="app-desc">Add, edit and delete appointments with customer, service, date and time. Get email notifications and automatic reminders, and share any appointment on WhatsApp.</p>
             <div class="app-action" onclick="showSection('appointments')">
               <div class="app-action-text">Launch Application →</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Air India AIBiz (external site: opens in a new tab, it can't be shown inside this page) -->
+        <div class="app-card">
+          <div class="app-header">
+            <div class="app-header-left">
+              <div class="app-icon">✈️</div>
+              <div class="app-header-text">
+                <h3>Air India AIBiz</h3>
+                <p>Corporate travel bookings</p>
+              </div>
+            </div>
+            <div class="app-status">External</div>
+          </div>
+          <div class="app-body">
+            <p class="app-desc">Book and manage business flights on Air India's corporate portal. Opens in a new tab, where you sign in with your AIBiz account.</p>
+            <div class="app-action" onclick="openExternalApp('airindia')">
+              <div class="app-action-text">Open in new tab ↗</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Hostinger Mail (external site: opens in a new tab, it refuses to be shown inside other sites) -->
+        <div class="app-card">
+          <div class="app-header">
+            <div class="app-header-left">
+              <div class="app-icon">✉️</div>
+              <div class="app-header-text">
+                <h3>Hostinger Mail</h3>
+                <p>Business email</p>
+              </div>
+            </div>
+            <div class="app-status">External</div>
+          </div>
+          <div class="app-body">
+            <p class="app-desc">Read and send your company email in Hostinger's webmail. Opens in a new tab, where you sign in with your mailbox address and password.</p>
+            <div class="app-action" onclick="openExternalApp('mail')">
+              <div class="app-action-text">Open in new tab ↗</div>
             </div>
           </div>
         </div>
@@ -1041,6 +1089,16 @@ function showSection(sectionName) {
   }
   
   document.querySelector('main').scrollTop = 0;
+}
+
+// External apps: these sites refuse to load inside another page, so they open in a new tab
+const EXTERNAL_APPS = {
+  airindia: 'https://aibiz.airindia.com/home',
+  mail: 'https://mail.hostinger.com/'
+};
+function openExternalApp(name) {
+  const url = EXTERNAL_APPS[name];
+  if (url) window.open(url, '_blank', 'noopener');
 }
 
 // App Modal Functions
