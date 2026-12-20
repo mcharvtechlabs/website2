@@ -7,3 +7,4 @@ portal-settings.json
 .testers-dynamic/
 session.json
 session.json.tmp
+chrome-profile-*/
