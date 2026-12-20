@@ -139,6 +139,7 @@ export function startSlotMonitor({ rootDir, dataDir = join(rootDir, 'data'), por
   const schedule = (ms) => { clearTimeout(pending); pending = setTimeout(() => { pending = null; launch(); }, ms); pending.unref?.(); };
   let reportedStopped = false;
   let launches = 0;
+  let adminStart = false; // the next launch follows "Start monitor" on the admin page
 
   const launch = () => {
     if (stopping || child) return;
@@ -166,7 +167,9 @@ export function startSlotMonitor({ rootDir, dataDir = join(rootDir, 'data'), por
     waitingLogged = false;
     const startedAt = Date.now();
     // After a Stop/Start or a crash the monitor resumes: no "alert all current slots" / "started" emails
-    child = spawn(process.execPath, [script], { cwd: dir, env: { ...env, MONITOR_RESUME: launches++ > 0 ? '1' : '' }, windowsHide: true });
+    // "Start monitor" counts as a fresh start (the monitor emails "started"); redeploys and restarts resume quietly
+    child = spawn(process.execPath, [script], { cwd: dir, env: { ...env, MONITOR_RESUME: launches++ > 0 ? '1' : '', MONITOR_FRESH: adminStart ? '1' : '' }, windowsHide: true });
+    adminStart = false;
     console.log(`[slot-monitor] Started in ${serverMode ? 'server' : 'PC'} mode (pid ${child.pid})`);
     reportLauncher(dataDir, { state: 'started', mode: serverMode ? 'server' : 'pc', message: `Started in ${serverMode ? 'server' : 'PC'} mode` });
     pipe(child.stdout, process.stdout);
@@ -202,7 +205,7 @@ export function startSlotMonitor({ rootDir, dataDir = join(rootDir, 'data'), por
     if (stopping) return;
     const stopped = wantStopped();
     if (stopped && child) { console.log('[slot-monitor] Stopping (requested from the admin page)'); child.kill('SIGTERM'); }
-    else if (!stopped && !child && !pending && reportedStopped) { delay = 5000; launch(); }
+    else if (!stopped && !child && !pending && reportedStopped) { delay = 5000; adminStart = true; launch(); }
   }, 10000).unref();
 
   process.on('exit', stop);

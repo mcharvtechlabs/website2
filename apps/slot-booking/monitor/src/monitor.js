@@ -40,7 +40,11 @@ const nodemailer = require('nodemailer');
 
 const args = new Set(process.argv.slice(2));
 const ROOT = path.join(__dirname, '..');
-const STATE_FILE = path.join(ROOT, 'state.json');
+// Server mode keeps its memory (slots already emailed, first start) in the persistent data folder
+// beside the sign-in: the app folder is replaced on every deploy
+const STATE_FILE = (process.env.MONITOR_MODE || '').trim().toLowerCase() === 'server' && (process.env.SESSION_FILE || '').trim()
+  ? path.join(path.dirname(process.env.SESSION_FILE.trim()), 'slot-monitor-state.json')
+  : path.join(ROOT, 'state.json');
 const SHOT_DIR = path.join(ROOT, 'screenshots');
 const REMOTE_FILE = path.join(ROOT, 'portal-settings.json'); // last settings received from the admin panel
 const SERVER_MODE = (process.env.MONITOR_MODE || '').trim().toLowerCase() === 'server';
@@ -1068,7 +1072,10 @@ function msUntilQuietEnd(now = new Date()) {
     else { logEnvironment(); await browserSelfTest(); }
   }
   log(`Monitoring ${cfg.appointmentsUrl} every ~${cfg.intervalMin} min, paused ${cfg.quietStart}-${cfg.quietEnd}. Press Ctrl+C to stop.`);
-  const resuming = process.env.MONITOR_RESUME === '1';
+  // A fresh start (the very first run, or "Start monitor" pressed after Stop) sends the "started" email
+  // and, with ALERT_ON_START, emails the current slots. Redeploys, restarts and crashes just resume.
+  const resuming = !(process.env.MONITOR_FRESH === '1' || !loadState().everStarted);
+  if (!resuming) { const st = loadState(); st.everStarted = new Date().toISOString(); saveState(st); }
   if (resuming) log('Resuming: only new slots will be emailed');
   if (cfg.alertOnStart && !resuming) { // forget what was emailed before, so the first check emails the current slots
     const st = loadState(); st.seenSlots = []; saveState(st);
@@ -1134,7 +1141,7 @@ function msUntilQuietEnd(now = new Date()) {
     const state = await runCheck();
     if (first) {
       first = false;
-      if (state.lastAlert === alertBefore && process.env.MONITOR_RESUME !== '1') await sendStartedEmail(state); // no slot email went out
+      if (state.lastAlert === alertBefore && !resuming) await sendStartedEmail(state); // no slot email went out
     }
     lastCheckEnd = Date.now();
     if (state.needsLogin) { // just signed in again: check straight away, once
