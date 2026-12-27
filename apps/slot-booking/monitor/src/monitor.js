@@ -588,10 +588,14 @@ async function testiRpc(method, params, st, cookies) {
   return { result: body.result };
 }
 
-/** centres: [{ name, dates: ["Tuesday 22 December 2026 11:58am"] }] -> "Greenham: Tuesday 22 ..." */
+/**
+ * centres: [{ name, dates: ["Tuesday 22 December 2026 11:58am"] }] -> "Greenham: Tuesday 22 ..."
+ * Testi has sent the centres both as the answer itself and inside { centres }; anything else is an
+ * error rather than "no slots", so a format change can't silently hide slots.
+ */
 function slotsFromApi(result) {
-  const centres = result?.centres || result?.data?.centres || [];
-  if (!Array.isArray(centres)) return null;
+  const centres = Array.isArray(result) ? result : (result?.centres ?? result?.data?.centres);
+  if (!Array.isArray(centres) || centres.some((c) => !c || typeof c !== 'object' || ('dates' in c && !Array.isArray(c.dates)))) return null;
   const slots = [];
   for (const c of centres) for (const d of c.dates || []) slots.push(c.name ? `${c.name}: ${String(d).trim()}` : String(d).trim());
   return [...new Set(slots)];
@@ -616,16 +620,27 @@ async function checkViaApi() {
   const { st, cookies } = sessionCookies();
   if (!cookies.some((c) => /session/i.test(c.name))) return { status: 'logged-out', url: '' };
 
-  if (!api.userId) {
-    const r = await testiRpc('get-linked-user-ids', {}, st, cookies);
-    if (r.loggedOut) return { status: 'logged-out', url: '' };
-    if (r.blocked) return { status: 'blocked', url: '' };
-    if (r.error) throw new Error(`Testi: ${r.error.message || JSON.stringify(r.error)}`);
-    api.userId = r.result?.userIds?.[0] || '';
-    if (!api.userId) throw new Error('Testi did not return the account id');
+  // The account id can change on Testi's side (it did when the account went Premium): ask for it again
+  // whenever Testi says the saved one is "Not found"
+  const fetchUserId = async () => {
+    const u = await testiRpc('get-linked-user-ids', {}, st, sessionCookies().cookies);
+    if (u.loggedOut) return { status: 'logged-out', url: '' };
+    if (u.blocked) return { status: 'blocked', url: '' };
+    if (u.error) throw new Error(`Testi: ${u.error.message || JSON.stringify(u.error)}`);
+    const id = u.result?.userIds?.[0] || '';
+    if (!id) throw new Error('Testi did not return the account id');
+    if (api.userId && api.userId !== id) log('Testi account id changed: using the new one');
+    api.userId = id;
     saveApiState();
+    return null;
+  };
+  if (!api.userId) { const stop = await fetchUserId(); if (stop) return stop; }
+  let r = await testiRpc('get-available-tests', { id: api.userId }, st, sessionCookies().cookies);
+  if (r.error && /not\s*found/i.test(r.error.message || '')) {
+    const stop = await fetchUserId();
+    if (stop) return stop;
+    r = await testiRpc('get-available-tests', { id: api.userId }, st, sessionCookies().cookies);
   }
-  const r = await testiRpc('get-available-tests', { id: api.userId }, st, sessionCookies().cookies);
   if (r.loggedOut) { api.userId = ''; return { status: 'logged-out', url: '' }; }
   if (r.blocked) return { status: 'blocked', url: '' };
   if (r.error) {
@@ -641,7 +656,7 @@ async function checkViaApi() {
     throw new Error(`Testi: ${r.error.message || JSON.stringify(r.error)}`);
   }
   const slots = slotsFromApi(r.result);
-  if (!slots) throw new Error(`Testi's answer had no centres list (keys: ${Object.keys(r.result || {}).join(', ')})`);
+  if (!slots) throw new Error(`Testi's answer was not a list of centres: ${JSON.stringify(r.result).slice(0, 200)}`);
   api.last = { slots, at: Date.now(), raw: JSON.stringify(r.result, null, 2).slice(0, 8000) };
   saveApiState();
   return { status: slots.length ? 'found' : 'none', slots, url: `${TESTI}/app` };
