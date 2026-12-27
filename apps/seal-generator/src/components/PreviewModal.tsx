@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as pdfjs from 'pdfjs-dist';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import { renderPdfPage } from '../lib/documents';
+import { PDFJS_OPTIONS, renderPdfPage } from '../lib/documents';
 
 type Preview = { kind: 'pdf'; bytes: Uint8Array } | { kind: 'image'; url: string };
 
@@ -13,7 +13,7 @@ export function PreviewModal({ preview, onClose, onDownload }: { preview: Previe
   useEffect(() => {
     if (preview.kind !== 'pdf') return;
     // PDF.js takes ownership of the buffer, so give it a copy
-    const task = pdfjs.getDocument({ data: preview.bytes.slice() });
+    const task = pdfjs.getDocument({ ...PDFJS_OPTIONS, data: preview.bytes.slice() });
     task.promise.then(setPdf).catch((e) => setError(e.message));
     return () => { task.destroy().catch(() => {}); };
   }, [preview]);

@@ -66,7 +66,7 @@ export function LeftPanel(p: Props) {
           onDrop={(e) => { e.preventDefault(); setDragOver(false); const f = e.dataTransfer.files[0]; if (f) p.onFile(f); }}
         >
           <div className="text-2xl">📄</div>
-          <div className="text-sm text-cream mt-1">{p.docName ? <>Open another file</> : <>Drop a PDF, PNG or JPG here</>}</div>
+          <div className="text-sm text-cream mt-1">{p.docName ? <>Open another file</> : <>Drop a PDF, Word, Excel, PowerPoint or image here</>}</div>
           <div className="text-xs text-muted mt-1">{p.docName ? p.docName : 'or click to choose · never uploaded anywhere'}</div>
           <input ref={fileRef} type="file" accept={ACCEPTED} className="hidden"
             onChange={(e) => { const f = e.target.files?.[0]; if (f) p.onFile(f); e.target.value = ''; }} />

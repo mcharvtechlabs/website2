@@ -18,13 +18,17 @@ Everything happens in the browser. Documents are never uploaded. Only the seal d
   - border thickness, ring sizes, stars and a logo;
   - black, blue or red ink;
   - two styles: real rubber stamp (uneven ink, rough edges) or clean digital.
-- **Documents:** open a PDF, PNG or JPG. Place as many seals as you need on any page.
+- **Documents:** open a PDF, a Word (.docx), Excel (.xlsx, .xlsm) or PowerPoint (.pptx) file, or an image (PNG, JPG, WebP, GIF, BMP). Old .doc, .xls and .ppt files must be saved as the new format (or as PDF) first. Place as many seals as you need on any page.
   - With the mouse: drag to move, use the corner handles to resize and the top handle to rotate (Shift snaps to 15°).
   - With the keyboard: arrow keys move a seal 0.5 mm, or 5 mm with Shift. Delete removes it, Ctrl+D duplicates it, and Ctrl+Z / Ctrl+Y undo and redo.
   - Exact position and size in mm, aspect lock, size from 15 to 100 mm (40 mm by default), opacity, and "same seal on all pages".
 - **Export:**
   - **PDF:** the original PDF with the seals added. Text, links and page rotation are kept, and the seal blends with the page (multiply), like ink.
-  - **PNG or JPG:** the stamped image at its full original resolution.
+  - **PNG or JPG:** the stamped image at its full original resolution. JPGs stay JPG; other image types are saved as PNG.
+  - **Word, Excel and PowerPoint:** the same file with the seal added as a picture (600 DPI) at the chosen spot. You can still move it in Office.
+    - Word: the seal is placed from the page corner on the chosen page, behind the text, like ink under a signature. The preview lays out pages like Word did when the file was last saved, but text may flow slightly differently.
+    - Excel: the seal is attached to the cell under it. Column widths in the preview assume the standard 11 pt Calibri, so positions can differ by a millimetre or two.
+    - PowerPoint: exact position on the slide. The preview shows text and pictures only, not themes or backgrounds.
   - **Seal PNG:** 600 DPI and tagged with its real size, so Word, Excel and PowerPoint insert it at the chosen size in mm.
   - **Seal SVG:** sized in mm.
 
@@ -47,6 +51,7 @@ The website serves `dist/` at `/apps/seal-generator/` (see `server/app.js`). The
 | `src/lib/seal.ts` | Seal templates and the SVG drawing |
 | `src/lib/coords.ts` | Page coordinates: screen (y down, rotated page) ↔ PDF (y up, unrotated) for /Rotate 0/90/180/270 |
 | `src/lib/documents.ts` | Opening PDFs and images, rendering pages, exporting |
+| `src/lib/office.ts` | Reading Word/Excel/PowerPoint files and adding seals to them |
 | `src/lib/raster.ts` | SVG to PNG, and the PNG size tag (pHYs) |
 | `src/lib/history.ts` | Undo and redo |
 | `src/lib/storage.ts` | Saved seal design (settings only) |

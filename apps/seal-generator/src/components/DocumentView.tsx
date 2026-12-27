@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { renderPdfPage, type LoadedDoc } from '../lib/documents';
 import type { Placement } from '../lib/coords';
 import { SealOverlay } from './SealOverlay';
+import { OfficePage } from './OfficePage';
 
 interface Props {
   doc: LoadedDoc;
@@ -89,6 +90,8 @@ export function DocumentView(props: Props) {
         <button className="btn btn-sm" onClick={() => zoomStep(1)} title="Zoom in">+</button>
         <button className="btn btn-sm" onClick={() => setZoom(1)} title="Fit to width">Fit</button>
         <div className="flex-1" />
+        {doc.kind === 'xlsx' && <span className="text-sm text-gold2 truncate max-w-48" title="Worksheet">📊 {doc.sheets[page].name}</span>}
+        {doc.kind === 'docx' && <span className="text-xs text-muted hidden xl:inline" title="Word lays out pages itself; the text may sit slightly differently, the seal's place on the page is exact">Word preview: text may flow slightly differently in Word</span>}
         {doc.pages.length > 1 && (
           <div className="flex items-center gap-2">
             <button className="btn btn-sm" disabled={page === 0} onClick={() => setPage(page - 1)}>‹ Prev</button>
@@ -105,9 +108,9 @@ export function DocumentView(props: Props) {
         <div ref={wrapRef} className="flex-1 overflow-auto p-6 bg-navy/60">
           <div className="relative mx-auto shadow-2xl bg-white" style={{ width: info.width * scale, height: info.height * scale }}
             onMouseDown={onPageClick} onDoubleClick={onDoubleClick} data-pagebg="1">
-            {doc.kind === 'pdf'
-              ? <canvas ref={canvasRef} className="block pointer-events-none" />
-              : <img src={doc.url} alt={doc.name} className="block w-full h-full pointer-events-none select-none" draggable={false} />}
+            {doc.kind === 'pdf' && <canvas ref={canvasRef} className="block pointer-events-none" />}
+            {doc.kind === 'image' && <img src={doc.url} alt={doc.name} className="block w-full h-full pointer-events-none select-none" draggable={false} />}
+            {(doc.kind === 'docx' || doc.kind === 'xlsx' || doc.kind === 'pptx') && <OfficePage doc={doc} page={page} scale={scale} />}
             {rendering && <div className="absolute inset-0 flex items-center justify-center text-slate-500 text-sm pointer-events-none">Loading page…</div>}
             {error && <div className="absolute inset-0 flex items-center justify-center text-red-600 text-sm p-6 text-center">{error}</div>}
             {here.map((p) => (

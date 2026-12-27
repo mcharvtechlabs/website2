@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { applyTemplate, buildSealSvg, sealAspect, svgToDataUrl, type SealDesign } from './lib/seal';
 import { clampToPage, type Placement } from './lib/coords';
 import { checkpoint, commit, createHistory, redo, replace, undo, type History } from './lib/history';
-import { baseName, closeDocument, exportImage, exportPdf, exportSealPng, loadDocument, type LoadedDoc } from './lib/documents';
+import { closeDocument, exportImage, exportOffice, exportPdf, exportSealPng, KIND_LABEL, loadDocument, sealedName, type LoadedDoc } from './lib/documents';
 import { downloadBlob } from './lib/raster';
 import { clamp, mmToPt, SEAL_MM } from './lib/units';
 import { DEFAULT_SETTINGS, clearSettings, loadSettings, saveSettings, type SavedSettings } from './lib/storage';
@@ -151,7 +151,8 @@ export default function App() {
       setSelectedId(null);
       // A new document starts without seals; the seal design is kept
       setHist(createHistory({ design, placements: [] }));
-      toast(`${d.name} opened${d.kind === 'pdf' ? ` · ${d.pages.length} page${d.pages.length > 1 ? 's' : ''}` : ''}. Click "Insert seal" to stamp it.`);
+      const unit = d.kind === 'xlsx' ? 'sheet' : d.kind === 'pptx' ? 'slide' : 'page';
+      toast(`${d.name} opened${d.kind !== 'image' ? ` · ${d.pages.length} ${unit}${d.pages.length > 1 ? 's' : ''}` : ''}. Click "Insert seal" to stamp it.`);
     } catch (e) {
       toast((e as Error).message, true);
     } finally { setBusy(''); }
@@ -160,24 +161,25 @@ export default function App() {
   const build = async () => {
     if (!doc) throw new Error('Upload a document first');
     if (!placements.length) throw new Error('Insert at least one seal first');
-    return doc.kind === 'pdf'
-      ? { kind: 'pdf' as const, bytes: await exportPdf(doc, design, placements) }
-      : { kind: 'image' as const, blob: await exportImage(doc, design, placements) };
+    if (doc.kind === 'pdf') return { kind: 'pdf' as const, bytes: await exportPdf(doc, design, placements) };
+    if (doc.kind === 'image') return { kind: 'image' as const, blob: await exportImage(doc, design, placements) };
+    return { kind: 'office' as const, blob: await exportOffice(doc, design, placements) };
   };
   const downloadDoc = async () => {
     setBusy('Creating the stamped file…');
     try {
       const r = await build();
-      const name = baseName(doc!.name);
-      if (r.kind === 'pdf') downloadBlob(new Blob([r.bytes as BlobPart], { type: 'application/pdf' }), `${name}-sealed.pdf`);
-      else downloadBlob(r.blob, `${name}-sealed.${doc!.kind === 'image' && doc!.mime === 'image/png' ? 'png' : 'jpg'}`);
-      toast('Downloaded');
+      const name = sealedName(doc!);
+      if (r.kind === 'pdf') downloadBlob(new Blob([r.bytes as BlobPart], { type: 'application/pdf' }), name);
+      else downloadBlob(r.blob, name);
+      toast(r.kind === 'office' ? `Downloaded ${name}: the seal is a picture in the file, so you can still move it there` : 'Downloaded');
     } catch (e) { toast((e as Error).message, true); } finally { setBusy(''); }
   };
   const openPreview = async () => {
     setBusy('Preparing the preview…');
     try {
       const r = await build();
+      if (r.kind === 'office') return;
       setPreview(r.kind === 'pdf' ? { kind: 'pdf', bytes: r.bytes } : { kind: 'image', url: URL.createObjectURL(r.blob) });
     } catch (e) { toast((e as Error).message, true); } finally { setBusy(''); }
   };
@@ -299,8 +301,8 @@ export default function App() {
         <span className="text-xs text-muted ml-2">{busy || message?.text ? '' : `${placements.length} seal${placements.length === 1 ? '' : 's'} placed`}</span>
         {(busy || message) && <span className={`text-sm ml-2 ${message?.error && !busy ? 'text-red-300' : 'text-gold2'}`}>{busy || message?.text}</span>}
         <div className="flex-1" />
-        <button className="btn btn-sm" onClick={openPreview} disabled={!doc || !placements.length || !!busy}>👁 Preview</button>
-        <button className="btn btn-sm btn-primary" onClick={downloadDoc} disabled={!doc || !placements.length || !!busy}>⬇ Download {doc?.kind === 'image' ? 'image' : 'PDF'}</button>
+        {(!doc || doc.kind === 'pdf' || doc.kind === 'image') && <button className="btn btn-sm" onClick={openPreview} disabled={!doc || !placements.length || !!busy}>👁 Preview</button>}
+        <button className="btn btn-sm btn-primary" onClick={downloadDoc} disabled={!doc || !placements.length || !!busy}>⬇ Download {doc ? KIND_LABEL[doc.kind] : 'PDF'}</button>
         <button className="btn btn-sm" onClick={downloadSealPng} disabled={!!busy}>⬇ Seal PNG</button>
         <button className="btn btn-sm" onClick={downloadSealSvg}>⬇ Seal SVG</button>
       </footer>
