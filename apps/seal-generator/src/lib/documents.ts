@@ -7,10 +7,11 @@ import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { BlendMode, PDFDocument, degrees } from 'pdf-lib';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 import { buildSealSvg, sealAspect, type SealDesign } from './seal';
+import { buildLetterheadSvg, letterheadAspect, type LetterheadDesign } from './letterhead';
 import { displaySize, placementToPdfDraw, type PageBox, type Placement } from './coords';
 import { canvasToBlob, canvasToPngBytes, loadImage, ptToPixels, setPngDpi, svgToCanvas } from './raster';
 import { pxToPt } from './units';
-import { addDocxSeals, addPptxSeals, addXlsxSeals, DOCX_MARK, docxWithMarks, readPptx, readXlsx, type SealItem, type SheetData, type SlideData } from './office';
+import { addDocxSeals, addPptxSeals, addXlsxSeals, DOCX_MARK, docxWithMarks, readPptx, readXlsx, type DocxHeader, type SealItem, type SheetData, type SlideData } from './office';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -173,17 +174,29 @@ export function renderPdfPage(pdf: PDFDocumentProxy, pageIndex: number, canvas: 
   return { promise, cancel: () => { cancelled = true; task?.cancel(); } };
 }
 
-/** Seal PNG for one placement, rendered for print quality. */
-async function sealPng(design: SealDesign, p: Placement, dpi = 600) {
-  // Rotation is applied when drawing (PDF) or on the canvas (images), not in the SVG
-  const svg = buildSealSvg(design, { colour: p.colour, opacity: 1, idPrefix: `s${p.id}` });
-  const pw = ptToPixels(p.w, dpi);
-  const ph = Math.round(pw * (p.h / p.w));
-  return svgToCanvas(svg, pw, ph);
+/** What gets placed: the seal design and the company header design. */
+export interface Art {
+  design: SealDesign;
+  letterhead: LetterheadDesign;
 }
 
+/** SVG for one placement: the seal in its ink colour, or the company header. Rotation is applied when drawing. */
+function placementSvg(art: Art, p: Placement, opacity = 1) {
+  return p.kind === 'header'
+    ? buildLetterheadSvg(art.letterhead, { opacity })
+    : buildSealSvg(art.design, { colour: p.colour, opacity, idPrefix: `s${p.id}` });
+}
+
+/** PNG of one placement, rendered for print quality. */
+async function placementPng(art: Art, p: Placement, dpi = 600, opacity = 1) {
+  const pw = ptToPixels(p.w, dpi);
+  const ph = Math.round(pw * (p.h / p.w));
+  return svgToCanvas(placementSvg(art, p, opacity), pw, ph);
+}
+const cacheKey = (p: Placement) => `${p.kind || 'seal'}|${p.colour}|${Math.round(p.w)}|${Math.round(p.h)}`;
+
 /** A copy of the PDF with every seal drawn on its page. Original content is untouched. */
-export async function exportPdf(doc: Extract<LoadedDoc, { kind: 'pdf' }>, design: SealDesign, placements: Placement[]): Promise<Uint8Array> {
+export async function exportPdf(doc: Extract<LoadedDoc, { kind: 'pdf' }>, art: Art, placements: Placement[]): Promise<Uint8Array> {
   let out: PDFDocument;
   try {
     out = await PDFDocument.load(doc.bytes, { ignoreEncryption: false, updateMetadata: false });
@@ -196,21 +209,22 @@ export async function exportPdf(doc: Extract<LoadedDoc, { kind: 'pdf' }>, design
     const page = pages[p.page];
     const info = doc.pages[p.page];
     if (!page || !info) continue;
-    const key = `${p.colour}|${Math.round(p.w)}|${Math.round(p.h)}`;
+    const key = cacheKey(p);
     let image = cache.get(key);
     if (!image) {
-      image = await out.embedPng(await canvasToPngBytes(await sealPng(design, p)));
+      image = await out.embedPng(await canvasToPngBytes(await placementPng(art, p)));
       cache.set(key, image);
     }
     const draw = placementToPdfDraw(info.box, p);
-    // Multiply: the seal darkens what is under it, like real ink, instead of covering it
-    page.drawImage(image, { x: draw.x, y: draw.y, width: draw.width, height: draw.height, rotate: degrees(draw.rotateDeg), opacity: p.opacity, blendMode: BlendMode.Multiply });
+    // Multiply: a seal darkens what is under it, like real ink, instead of covering it.
+    // The header is printed normally.
+    page.drawImage(image, { x: draw.x, y: draw.y, width: draw.width, height: draw.height, rotate: degrees(draw.rotateDeg), opacity: p.opacity, blendMode: p.kind === 'header' ? BlendMode.Normal : BlendMode.Multiply });
   }
   return out.save();
 }
 
 /** The image with the seals drawn on it, at its full original resolution. */
-export async function exportImage(doc: Extract<LoadedDoc, { kind: 'image' }>, design: SealDesign, placements: Placement[]): Promise<Blob> {
+export async function exportImage(doc: Extract<LoadedDoc, { kind: 'image' }>, art: Art, placements: Placement[]): Promise<Blob> {
   const { img } = doc;
   const canvas = document.createElement('canvas');
   canvas.width = img.naturalWidth;
@@ -222,10 +236,10 @@ export async function exportImage(doc: Extract<LoadedDoc, { kind: 'image' }>, de
   const pxPerPt = img.naturalWidth / doc.pages[0].width;
   for (const p of placements) {
     const w = p.w * pxPerPt, h = p.h * pxPerPt;
-    const seal = await sealPng(design, p, Math.max(300, (pxPerPt * 72) * 2));
+    const seal = await placementPng(art, p, Math.max(300, (pxPerPt * 72) * 2));
     ctx.save();
     ctx.globalAlpha = p.opacity;
-    ctx.globalCompositeOperation = 'multiply'; // like real ink
+    if (p.kind !== 'header') ctx.globalCompositeOperation = 'multiply'; // like real ink
     ctx.translate((p.x + p.w / 2) * pxPerPt, (p.y + p.h / 2) * pxPerPt);
     ctx.rotate((p.rotation * Math.PI) / 180);
     ctx.drawImage(seal, -w / 2, -h / 2, w, h);
@@ -238,21 +252,28 @@ export async function exportImage(doc: Extract<LoadedDoc, { kind: 'image' }>, de
  * Word, Excel or PowerPoint file with the seals added as pictures (600 DPI, ink opacity built in).
  * Office has no "multiply" like ink, so in Word the seal sits behind the text instead.
  */
-export async function exportOffice(doc: Extract<LoadedDoc, { kind: 'docx' | 'xlsx' | 'pptx' }>, design: SealDesign, placements: Placement[]): Promise<Blob> {
+export async function exportOffice(doc: Extract<LoadedDoc, { kind: 'docx' | 'xlsx' | 'pptx' }>, art: Art, placements: Placement[]): Promise<Blob> {
   const items: SealItem[] = [];
   const cache = new Map<string, Uint8Array>();
+  // Word: the company header goes into Word's own page header (every page, or the first page only)
+  let header: DocxHeader | undefined;
+  const headers = doc.kind === 'docx' ? placements.filter((p) => p.kind === 'header') : [];
+  if (headers.length) {
+    const h = headers.find((p) => p.page === 0) ?? headers[0];
+    const png = setPngDpi(await canvasToPngBytes(await placementPng(art, h, 600, h.opacity)), 600);
+    header = { png, x: h.x, y: h.y, w: h.w, h: h.h, firstOnly: doc.pages.length > 1 && headers.every((p) => p.page === 0) };
+    placements = placements.filter((p) => p.kind !== 'header');
+  }
   for (const p of placements) {
-    const key = `${p.colour}|${Math.round(p.w)}|${Math.round(p.h)}|${p.opacity}`;
+    const key = `${cacheKey(p)}|${p.opacity}`;
     let png = cache.get(key);
     if (!png) {
-      const svg = buildSealSvg(design, { colour: p.colour, opacity: p.opacity, idPrefix: `o${items.length}` });
-      const pw = ptToPixels(p.w);
-      png = setPngDpi(await canvasToPngBytes(await svgToCanvas(svg, pw, Math.round(pw * (p.h / p.w)))), 600);
+      png = setPngDpi(await canvasToPngBytes(await placementPng(art, p, 600, p.opacity)), 600);
       cache.set(key, png);
     }
     items.push({ page: p.page, png, x: p.x, y: p.y, w: p.w, h: p.h, rotation: p.rotation });
   }
-  const out = doc.kind === 'docx' ? await addDocxSeals(doc.bytes, items, doc.pagePoints)
+  const out = doc.kind === 'docx' ? await addDocxSeals(doc.bytes, items, doc.pagePoints, header)
     : doc.kind === 'xlsx' ? await addXlsxSeals(doc.bytes, items, doc.sheets)
     : await addPptxSeals(doc.bytes, items, doc.slides);
   return new Blob([out as BlobPart], { type: OFFICE_MIME[ext(doc.name)] || OFFICE_MIME[doc.kind] });
@@ -273,6 +294,14 @@ export async function exportSealPng(design: SealDesign, colour: string, opacity:
   const wPx = ptToPixels((widthMm * 72) / 25.4);
   const canvas = await svgToCanvas(svg, wPx, wPx * sealAspect(design));
   // Tagged as 600 DPI so Word/Excel insert it at its real size
+  const png = setPngDpi(await canvasToPngBytes(canvas), 600);
+  return new Blob([png as BlobPart], { type: 'image/png' });
+}
+
+/** Company header alone as a PNG, `widthMm` wide at 600 DPI (inserts at that width in Word). */
+export async function exportHeaderPng(letterhead: LetterheadDesign, widthMm: number): Promise<Blob> {
+  const wPx = ptToPixels((widthMm * 72) / 25.4);
+  const canvas = await svgToCanvas(buildLetterheadSvg(letterhead), wPx, Math.round(wPx * letterheadAspect(letterhead)));
   const png = setPngDpi(await canvasToPngBytes(canvas), 600);
   return new Blob([png as BlobPart], { type: 'image/png' });
 }

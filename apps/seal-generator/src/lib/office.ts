@@ -196,13 +196,13 @@ export async function docxWithMarks(bytes: Uint8Array): Promise<{ bytes: Uint8Ar
  * Each seal is a floating picture positioned from the page's top-left corner, behind the text like
  * real ink under a signature.
  */
-export async function addDocxSeals(bytes: Uint8Array, items: SealItem[], pagePoints: number[]): Promise<Uint8Array> {
+export async function addDocxSeals(bytes: Uint8Array, items: SealItem[], pagePoints: number[], header?: DocxHeader): Promise<Uint8Array> {
   const zip = await JSZip.loadAsync(bytes);
   const part = 'word/document.xml';
   const doc = await readXml(zip, part);
   const rels = await readRels(zip, part);
   const points = docxPoints(doc);
-  if (!points.length) throw new Error('This Word file has no text to attach the seal to');
+  if (!points.length && items.length) throw new Error('This Word file has no text to attach the seal to');
   let nextId = Math.max(0, ...els(doc, NS.wp, 'docPr').map((d) => Number(d.getAttribute('id')) || 0)) + 1;
   // Places are element references, so inserting one seal never moves another's place
   const planned = items.map((it) => ({ it, point: points[Math.min(points.length - 1, Math.max(0, pagePoints[it.page] ?? 0))] }));
@@ -222,10 +222,106 @@ export async function addDocxSeals(bytes: Uint8Array, items: SealItem[], pagePoi
       + `</wp:anchor></w:drawing></w:r>`);
     point.p.insertBefore(run, point.before);
   }
+  const overrides = header ? await addDocxHeader(zip, doc, rels, header, nextId + 1) : [];
   zip.file(part, serialize(doc));
   zip.file(relsOf(part), serialize(rels));
-  await ensureContentTypes(zip);
+  await ensureContentTypes(zip, overrides);
   return save(zip);
+}
+
+/** Company header for a Word file: goes into Word's own page header, so the text moves down to make room. */
+export interface DocxHeader {
+  png: Uint8Array;
+  /** Position and size in points from the page's top-left corner */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Only on the first page (otherwise every page) */
+  firstOnly: boolean;
+}
+
+const REL_HEADER = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/header';
+const CT_HEADER = 'application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml';
+// sectPr children that must come after <w:titlePg>
+const AFTER_TITLEPG = ['textDirection', 'bidi', 'rtlGutter', 'docGrid', 'printerSettings', 'sectPrChange'];
+const twips = (pt: number) => Math.round(pt * 20);
+
+/** The header paragraph: the picture inline, indented so it starts at x however wide the margins are. */
+function headerParagraphXml(h: DocxHeader, relId: string, id: number, marginLeft: number, marginRight: number, pageW: number) {
+  const left = twips(h.x - marginLeft);
+  const right = twips(pageW - marginRight - (h.x + h.w));
+  return `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/><w:ind w:left="${left}" w:right="${right}"/><w:jc w:val="left"/></w:pPr>`
+    + `<w:r><w:rPr><w:noProof/></w:rPr><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">`
+    + `<wp:extent cx="${emu(h.w)}" cy="${emu(h.h)}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>`
+    + `<wp:docPr id="${id}" name="Company header" descr="Company header"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>`
+    + `<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">`
+    + picXml('pic', id, relId, { page: 0, png: h.png, x: 0, y: 0, w: h.w, h: h.h, rotation: 0 })
+    + `</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
+}
+
+async function addDocxHeader(zip: JSZip, doc: Document, docRels: Document, header: DocxHeader, firstDocPrId: number): Promise<[string, string][]> {
+  const overrides: [string, string][] = [];
+  const body = els(doc, NS.w, 'body')[0];
+  const sections = els(body, NS.w, 'sectPr').filter((sp) => sp.parentElement === body || sp.parentElement?.localName === 'pPr');
+  if (!sections.length) {
+    const sp = doc.createElementNS(NS.w, 'w:sectPr');
+    body.appendChild(sp);
+    sections.push(sp);
+  }
+  const type = header.firstOnly ? 'first' : 'default';
+  const targets = await relTargets(zip, 'word/document.xml');
+  const done = new Map<string, true>(); // header parts already given the picture
+  let id = firstDocPrId;
+  // With "first page only", only the first section gets it
+  for (const sp of header.firstOnly ? sections.slice(0, 1) : sections) {
+    const mar = child(sp, NS.w, 'pgMar');
+    const size = child(sp, NS.w, 'pgSz');
+    const num = (el: Element | null, attr: string, fallback: number) => {
+      const v = el?.getAttributeNS(NS.w, attr);
+      return v ? Number(v) / 20 : fallback;
+    };
+    const pageW = num(size, 'w', 595.3), mLeft = num(mar, 'left', 72), mRight = num(mar, 'right', 72);
+    // Find this section's header of that type, or make a new one
+    const ref = els(sp, NS.w, 'headerReference').find((r) => r.getAttributeNS(NS.w, 'type') === type);
+    let part: string;
+    let hdr: Document;
+    const existing = ref && targets.get(ref.getAttributeNS(NS.r, 'id') || '');
+    if (existing && zip.file(existing.path)) {
+      part = existing.path;
+      hdr = await readXml(zip, part);
+    } else {
+      let n = 1;
+      while (zip.file(`word/header-seal${n}.xml`)) n++;
+      part = `word/header-seal${n}.xml`;
+      hdr = parseXml(`<w:hdr xmlns:w="${NS.w}" xmlns:r="${NS.r}"/>`);
+      const relId = addRel(docRels, REL_HEADER, relativeTarget('word/document.xml', part));
+      if (ref) ref.setAttributeNS(NS.r, 'r:id', relId);
+      else {
+        const r = doc.createElementNS(NS.w, 'w:headerReference');
+        r.setAttributeNS(NS.w, 'w:type', type);
+        r.setAttributeNS(NS.r, 'r:id', relId);
+        sp.insertBefore(r, sp.firstChild); // header references come first in a section
+      }
+      overrides.push([part, CT_HEADER]);
+    }
+    if (header.firstOnly && !child(sp, NS.w, 'titlePg')) {
+      const t = doc.createElementNS(NS.w, 'w:titlePg');
+      sp.insertBefore(t, Array.from(sp.children).find((c) => AFTER_TITLEPG.includes(c.localName)) || null);
+    }
+    // The header starts this far from the top of the page; Word pushes the text below it
+    if (mar) mar.setAttributeNS(NS.w, 'w:header', String(twips(header.y)));
+    if (done.has(part)) continue;
+    done.set(part, true);
+    const rels = await readRels(zip, part);
+    const media = addMedia(zip, 'word/media/', header.png);
+    const relId = addRel(rels, REL_IMAGE, relativeTarget(part, media));
+    const para = fragment(hdr, headerParagraphXml(header, relId, id++, mLeft, mRight, pageW));
+    hdr.documentElement.insertBefore(para, hdr.documentElement.firstChild);
+    zip.file(part, serialize(hdr));
+    zip.file(relsOf(part), serialize(rels));
+  }
+  return overrides;
 }
 
 // ---------- Excel ----------

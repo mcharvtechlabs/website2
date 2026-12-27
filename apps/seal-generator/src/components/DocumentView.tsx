@@ -15,7 +15,7 @@ interface Props {
   setSelectedId: (id: string | null) => void;
   sealSrc: (p: Placement) => string;
   lockAspect: boolean;
-  limits: { minW: number; maxW: number; minH: number; maxH: number };
+  limits: (p: Placement) => { minW: number; maxW: number; minH: number; maxH: number };
   onGestureStart: () => void;
   onLiveChange: (p: Placement) => void;
   onGestureEnd: () => void;
@@ -115,7 +115,7 @@ export function DocumentView(props: Props) {
             {error && <div className="absolute inset-0 flex items-center justify-center text-red-600 text-sm p-6 text-center">{error}</div>}
             {here.map((p) => (
               <SealOverlay key={p.id} placement={p} scale={scale} src={props.sealSrc(p)} selected={p.id === selectedId}
-                lockAspect={props.lockAspect} limits={props.limits} onSelect={() => setSelectedId(p.id)}
+                lockAspect={props.lockAspect || p.kind === 'header'} limits={props.limits(p)} onSelect={() => setSelectedId(p.id)}
                 onGestureStart={props.onGestureStart} onChange={props.onLiveChange} onGestureEnd={props.onGestureEnd} />
             ))}
           </div>

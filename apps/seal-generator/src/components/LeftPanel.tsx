@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { FONT_OPTIONS, SEAL_COLOURS, SEAL_TEMPLATES, buildSealSvg, svgToDataUrl, type SealDesign } from '../lib/seal';
 import { ACCEPTED } from '../lib/documents';
 import { SEAL_MM, round } from '../lib/units';
@@ -20,6 +20,8 @@ interface Props {
   onSave: () => void;
   onReset: () => void;
   hasSelection: boolean;
+  /** Extra sections (the company header) */
+  children?: ReactNode;
 }
 
 // Small template previews, built once
@@ -194,6 +196,8 @@ export function LeftPanel(p: Props) {
           </div>
         )}
       </section>
+
+      {p.children}
 
       <section className="flex gap-2 pt-1">
         <button className="btn btn-sm flex-1" onClick={p.onSave} title="Keeps the seal design in this browser (never your documents)">💾 Save design</button>

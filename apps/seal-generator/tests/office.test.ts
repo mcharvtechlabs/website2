@@ -134,3 +134,32 @@ describe('paths', () => {
     expect(resolvePath('xl/workbook.xml', '/xl/styles.xml')).toBe('xl/styles.xml');
   });
 });
+
+describe('Word company header', () => {
+  const header = (firstOnly: boolean) => ({ png, x: 34, y: 22.7, w: 527, h: 79, firstOnly });
+
+  it('goes into a new page header on every page, with the text pushed below it', async () => {
+    const out = await JSZip.loadAsync(await addDocxSeals(await docx(), [], [0], header(false)));
+    const doc = parseXml(await out.file('word/document.xml')!.async('string'));
+    const sp = doc.getElementsByTagNameNS(NS.w, 'sectPr')[0];
+    const ref = sp.firstElementChild!;
+    expect(ref.localName).toBe('headerReference');
+    expect(ref.getAttributeNS(NS.w, 'type')).toBe('default');
+    const rels = await out.file('word/_rels/document.xml.rels')!.async('string');
+    expect(rels).toContain(`Id="${ref.getAttributeNS(NS.r, 'id')}"`);
+    expect(rels).toContain('Target="header-seal1.xml"');
+    const hdr = parseXml(await out.file('word/header-seal1.xml')!.async('string'));
+    expect(hdr.getElementsByTagNameNS(NS.wp, 'inline').length).toBe(1);
+    expect(hdr.getElementsByTagNameNS(NS.w, 'ind')[0].getAttributeNS(NS.w, 'left')).toBe(String((34 - 72) * 20));
+    expect(await out.file('word/_rels/header-seal1.xml.rels')!.async('string')).toContain('media/mcharv-seal-1.png');
+    expect(await out.file('[Content_Types].xml')!.async('string')).toContain('/word/header-seal1.xml');
+    expect(doc.getElementsByTagNameNS(NS.w, 'titlePg').length).toBe(0);
+  });
+
+  it('first page only uses Word\'s first-page header', async () => {
+    const out = await JSZip.loadAsync(await addDocxSeals(await docx(), [], [0], header(true)));
+    const doc = parseXml(await out.file('word/document.xml')!.async('string'));
+    expect(doc.getElementsByTagNameNS(NS.w, 'headerReference')[0].getAttributeNS(NS.w, 'type')).toBe('first');
+    expect(doc.getElementsByTagNameNS(NS.w, 'titlePg').length).toBe(1);
+  });
+});

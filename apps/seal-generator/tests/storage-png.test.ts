@@ -26,7 +26,7 @@ describe('saved settings', () => {
     const s = memory();
     saveSettings(DEFAULT_SETTINGS, s);
     expect([...s.m.keys()]).toEqual(['mcharv-seal-generator:v1']);
-    expect(Object.keys(JSON.parse(s.m.get('mcharv-seal-generator:v1')!)).sort()).toEqual(['colour', 'design', 'opacity', 'rotation', 'sizeMm']);
+    expect(Object.keys(JSON.parse(s.m.get('mcharv-seal-generator:v1')!)).sort()).toEqual(['colour', 'design', 'letterhead', 'opacity', 'rotation', 'sizeMm']);
   });
 });
 

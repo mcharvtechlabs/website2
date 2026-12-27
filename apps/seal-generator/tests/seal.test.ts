@@ -49,3 +49,26 @@ describe('wrapCentreText', () => {
     expect(wrapCentreText('one two three four five six seven', 5).length).toBe(3);
   });
 });
+
+import { buildLetterheadSvg, DEFAULT_LETTERHEAD, detailLines, letterheadAspect } from '../src/lib/letterhead';
+
+describe('company header', () => {
+  it.each(['classic', 'centred', 'banner'] as const)('%s layout is valid SVG with the company details', (layout) => {
+    const d = { ...DEFAULT_LETTERHEAD, layout };
+    const svg = buildLetterheadSvg(d);
+    expect(new DOMParser().parseFromString(svg, 'image/svg+xml').getElementsByTagName('parsererror').length).toBe(0);
+    expect(svg).toContain('MCHARV TECHLABS PRIVATE LIMITED');
+    expect(svg).toContain('CIN: U82099KA2023PTC73813');
+    expect(svg).toContain('data:image/png;base64,'); // company logo built in
+    expect(svg).toContain(`height="${Math.round(1000 * letterheadAspect(d))}"`);
+  });
+  it('leaves out empty details and the logo when removed', () => {
+    const d = { ...DEFAULT_LETTERHEAD, phone: '', gstin: '', cin: '', logo: null };
+    expect(detailLines(d)).toEqual([DEFAULT_LETTERHEAD.address, 'info@mcharvtechlabs.com   ·   mcharvtechlabs.com']);
+    expect(buildLetterheadSvg(d)).not.toContain('<image');
+  });
+  it('escapes text', () => {
+    const svg = buildLetterheadSvg({ ...DEFAULT_LETTERHEAD, companyName: 'A & B <Ltd>' });
+    expect(new DOMParser().parseFromString(svg, 'image/svg+xml').getElementsByTagName('parsererror').length).toBe(0);
+  });
+});

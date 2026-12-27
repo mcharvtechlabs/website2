@@ -1,5 +1,6 @@
 /** Seal design and default seal settings, kept in the browser. Documents are never stored. */
 import { DEFAULT_DESIGN, type SealDesign } from './seal';
+import { DEFAULT_LETTERHEAD, type LetterheadDesign } from './letterhead';
 
 const KEY = 'mcharv-seal-generator:v1';
 
@@ -9,16 +10,17 @@ export interface SavedSettings {
   opacity: number;
   rotation: number;
   sizeMm: number;
+  letterhead: LetterheadDesign;
 }
 
-export const DEFAULT_SETTINGS: SavedSettings = { design: DEFAULT_DESIGN, colour: '#0000FF', opacity: 0.9, rotation: 0, sizeMm: 40 };
+export const DEFAULT_SETTINGS: SavedSettings = { design: DEFAULT_DESIGN, colour: '#0000FF', opacity: 0.9, rotation: 0, sizeMm: 40, letterhead: DEFAULT_LETTERHEAD };
 
 export function loadSettings(storage: Pick<Storage, 'getItem'> = localStorage): SavedSettings {
   try {
     const raw = storage.getItem(KEY);
     if (!raw) return DEFAULT_SETTINGS;
     const s = JSON.parse(raw) as Partial<SavedSettings>;
-    return { ...DEFAULT_SETTINGS, ...s, design: { ...DEFAULT_DESIGN, ...(s.design || {}) } };
+    return { ...DEFAULT_SETTINGS, ...s, design: { ...DEFAULT_DESIGN, ...(s.design || {}) }, letterhead: { ...DEFAULT_LETTERHEAD, ...(s.letterhead || {}) } };
   } catch {
     return DEFAULT_SETTINGS;
   }

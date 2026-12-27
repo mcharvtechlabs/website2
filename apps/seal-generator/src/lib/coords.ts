@@ -31,6 +31,8 @@ export interface Placement {
   rotation: number;
   opacity: number; // 0-1
   colour: string;
+  /** 'header' = the company header (letterhead); otherwise a seal */
+  kind?: 'header';
 }
 
 export const normRotation = (r: number) => (((Math.round(r / 90) * 90) % 360) + 360) % 360;

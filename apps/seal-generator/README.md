@@ -18,6 +18,7 @@ Everything happens in the browser. Documents are never uploaded. Only the seal d
   - border thickness, ring sizes, stars and a logo;
   - black, blue or red ink;
   - two styles: real rubber stamp (uneven ink, rough edges) or clean digital.
+- **Company header (letterhead):** logo (the company logo is built in), name, tagline, address, phone, email, website, CIN and GSTIN, in a classic, centred or banner layout with your own colours. Insert it at the top of one page or every page, then move or resize it like a seal. In Word files it goes into Word's own page header (every page, or the first page only), so the text moves down to make room. You can also download it as a PNG, 180 mm wide, to paste into a Word header yourself.
 - **Documents:** open a PDF, a Word (.docx), Excel (.xlsx, .xlsm) or PowerPoint (.pptx) file, or an image (PNG, JPG, WebP, GIF, BMP). Old .doc, .xls and .ppt files must be saved as the new format (or as PDF) first. Place as many seals as you need on any page.
   - With the mouse: drag to move, use the corner handles to resize and the top handle to rotate (Shift snaps to 15°).
   - With the keyboard: arrow keys move a seal 0.5 mm, or 5 mm with Shift. Delete removes it, Ctrl+D duplicates it, and Ctrl+Z / Ctrl+Y undo and redo.
@@ -49,6 +50,7 @@ The website serves `dist/` at `/apps/seal-generator/` (see `server/app.js`). The
 | Path | What it does |
 | --- | --- |
 | `src/lib/seal.ts` | Seal templates and the SVG drawing |
+| `src/lib/letterhead.ts` | Company header design and drawing (default company details and logo) |
 | `src/lib/coords.ts` | Page coordinates: screen (y down, rotated page) ↔ PDF (y up, unrotated) for /Rotate 0/90/180/270 |
 | `src/lib/documents.ts` | Opening PDFs and images, rendering pages, exporting |
 | `src/lib/office.ts` | Reading Word/Excel/PowerPoint files and adding seals to them |

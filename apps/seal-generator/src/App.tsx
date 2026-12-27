@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { applyTemplate, buildSealSvg, sealAspect, svgToDataUrl, type SealDesign } from './lib/seal';
 import { clampToPage, type Placement } from './lib/coords';
 import { checkpoint, commit, createHistory, redo, replace, undo, type History } from './lib/history';
-import { closeDocument, exportImage, exportOffice, exportPdf, exportSealPng, KIND_LABEL, loadDocument, sealedName, type LoadedDoc } from './lib/documents';
+import { closeDocument, exportHeaderPng, exportImage, exportOffice, exportPdf, exportSealPng, KIND_LABEL, loadDocument, sealedName, type LoadedDoc } from './lib/documents';
 import { downloadBlob } from './lib/raster';
 import { clamp, mmToPt, SEAL_MM } from './lib/units';
 import { DEFAULT_SETTINGS, clearSettings, loadSettings, saveSettings, type SavedSettings } from './lib/storage';
@@ -10,19 +10,28 @@ import { LeftPanel } from './components/LeftPanel';
 import { RightPanel } from './components/RightPanel';
 import { DocumentView } from './components/DocumentView';
 import { PreviewModal } from './components/PreviewModal';
+import { HeaderPanel } from './components/HeaderPanel';
+import { buildLetterheadSvg, letterheadAspect, type LetterheadDesign } from './lib/letterhead';
 
 export interface EditState {
   design: SealDesign;
+  letterhead: LetterheadDesign;
   placements: Placement[];
 }
+
+const isHeader = (p: Placement) => p.kind === 'header';
+/** Company header: default margins from the page edges, and its size range */
+const HEADER_MARGIN = mmToPt(12);
+const HEADER_TOP = mmToPt(8);
+const HEADER_MAX = mmToPt(190);
 
 let idCounter = 0;
 const newId = () => `${Date.now().toString(36)}${(idCounter++).toString(36)}`;
 
 export default function App() {
   const initial = useMemo(() => loadSettings(), []);
-  const [hist, setHist] = useState<History<EditState>>(() => createHistory({ design: initial.design, placements: [] }));
-  const [defaults, setDefaults] = useState<Omit<SavedSettings, 'design'>>({ colour: initial.colour, opacity: initial.opacity, rotation: initial.rotation, sizeMm: initial.sizeMm });
+  const [hist, setHist] = useState<History<EditState>>(() => createHistory({ design: initial.design, letterhead: initial.letterhead, placements: [] }));
+  const [defaults, setDefaults] = useState<Omit<SavedSettings, 'design' | 'letterhead'>>({ colour: initial.colour, opacity: initial.opacity, rotation: initial.rotation, sizeMm: initial.sizeMm });
   const [doc, setDoc] = useState<LoadedDoc | null>(null);
   const [page, setPage] = useState(0);
   const [zoom, setZoom] = useState(1);
@@ -33,8 +42,9 @@ export default function App() {
   const [preview, setPreview] = useState<{ kind: 'pdf'; bytes: Uint8Array } | { kind: 'image'; url: string } | null>(null);
   const lastEdit = useRef<{ key: string; at: number }>({ key: '', at: 0 });
 
-  const { design, placements } = hist.present;
+  const { design, placements, letterhead } = hist.present;
   const aspect = sealAspect(design);
+  const headerAspect = letterheadAspect(letterhead);
   const selected = placements.find((p) => p.id === selectedId) || null;
 
   const toast = useCallback((text: string, error = false) => {
@@ -56,23 +66,57 @@ export default function App() {
     const nextDesign = { ...design, ...patch };
     const nextAspect = sealAspect(nextDesign);
     // A different shape changes the seal's height on the page
-    const nextPlacements = nextAspect === aspect ? placements : placements.map((p) => fitPage({ ...p, h: p.w * nextAspect }));
-    update({ design: nextDesign, placements: nextPlacements }, `design:${key}`);
+    const nextPlacements = nextAspect === aspect ? placements : placements.map((p) => (isHeader(p) ? p : fitPage({ ...p, h: p.w * nextAspect })));
+    update({ ...hist.present, design: nextDesign, placements: nextPlacements }, `design:${key}`);
   };
   const chooseTemplate = (id: string) => {
     const nextDesign = applyTemplate(design, id);
     const nextAspect = sealAspect(nextDesign);
     const w = mmToPt(nextDesign.shape === 'round' ? 40 : nextDesign.shape === 'oval' ? 50 : 60);
     setDefaults((d) => ({ ...d, sizeMm: Math.round((w * 25.4) / 72) }));
-    update({ design: nextDesign, placements: placements.map((p) => fitPage({ ...p, w, h: w * nextAspect })) });
+    update({ ...hist.present, design: nextDesign, placements: placements.map((p) => (isHeader(p) ? p : fitPage({ ...p, w, h: w * nextAspect }))) });
+  };
+
+  // ---------- company header ----------
+  const setLetterhead = (patch: Partial<LetterheadDesign>, key = Object.keys(patch).join(',')) => {
+    const next = { ...letterhead, ...patch };
+    const a = letterheadAspect(next);
+    // A different layout changes the header's height on the page
+    const nextPlacements = a === headerAspect ? placements : placements.map((p) => (isHeader(p) ? fitPage({ ...p, h: p.w * a }) : p));
+    update({ ...hist.present, letterhead: next, placements: nextPlacements }, `letterhead:${key}`);
+  };
+  /** Header across the top of the page, centred within the margins */
+  const headerFor = (pg: number, base?: Placement): Placement => {
+    const size = pageSize(pg);
+    const w = Math.min(size.width - 2 * HEADER_MARGIN, HEADER_MAX);
+    return fitPage({ id: base?.id ?? newId(), page: pg, x: (size.width - w) / 2, y: HEADER_TOP, w, h: w * headerAspect, rotation: 0, opacity: 1, colour: '#000000', kind: 'header' });
+  };
+  const addHeader = (allPages: boolean) => {
+    if (!doc) { toast('Open a document first'); return; }
+    const targets = allPages ? doc.pages.map((_, i) => i) : [page];
+    // One header per page: an existing one is replaced
+    const kept = placements.filter((p) => !(isHeader(p) && targets.includes(p.page)));
+    const added = targets.map((pg) => headerFor(pg));
+    setPlacements([...kept, ...added]);
+    setSelectedId(added.find((p) => p.page === page)?.id ?? added[0].id);
+    toast(allPages ? `Company header added to all ${targets.length} pages` : 'Company header added: drag it, or resize it from the corners');
+  };
+  const downloadHeaderPng = async () => {
+    setBusy('Creating the header image…');
+    try {
+      downloadBlob(await exportHeaderPng(letterhead, 180), 'company-header.png');
+      toast('Header PNG downloaded: 180 mm wide, for a Word header (Insert → Header → Edit Header → Pictures)');
+    } catch (e) { toast((e as Error).message, true); } finally { setBusy(''); }
   };
 
   // ---------- placements ----------
   const pageSize = (pg: number) => doc?.pages[pg] ?? { width: mmToPt(210), height: mmToPt(297) };
   const fitPage = (p: Placement) => clampToPage(p, pageSize(p.page));
-  const limits = { minW: mmToPt(SEAL_MM.min), maxW: mmToPt(SEAL_MM.max), minH: mmToPt(SEAL_MM.min * aspect * 0.5), maxH: mmToPt(SEAL_MM.max) };
+  const limitsFor = (p: Placement) => isHeader(p)
+    ? { minW: mmToPt(40), maxW: pageSize(p.page).width, minH: mmToPt(40) * headerAspect * 0.5, maxH: pageSize(p.page).height }
+    : { minW: mmToPt(SEAL_MM.min), maxW: mmToPt(SEAL_MM.max), minH: mmToPt(SEAL_MM.min * aspect * 0.5), maxH: mmToPt(SEAL_MM.max) };
 
-  const setPlacements = (next: Placement[], key = '') => update({ design, placements: next }, key);
+  const setPlacements = (next: Placement[], key = '') => update({ ...hist.present, placements: next }, key);
   const patchSelected = (patch: Partial<Placement>, key = '') => {
     if (!selected) return;
     setPlacements(placements.map((p) => (p.id === selected.id ? fitPage({ ...p, ...patch }) : p)), key ? `${selected.id}:${key}` : '');
@@ -108,27 +152,32 @@ export default function App() {
     const copies = doc.pages.map((_, i) => i).filter((i) => i !== selected.page)
       .map((i) => fitPage({ ...selected, id: newId(), page: i }));
     setPlacements([...others, ...copies]);
-    toast(`Seal added to all ${doc.pages.length} pages at the same position`);
+    toast(`${isHeader(selected) ? 'Header' : 'Seal'} added to all ${doc.pages.length} pages at the same position`);
   };
   const resetPosition = () => {
     if (!selected) return;
     const size = pageSize(selected.page);
+    if (isHeader(selected)) { patchSelected({ x: (size.width - selected.w) / 2, y: HEADER_TOP, rotation: 0 }); return; }
     patchSelected({ x: size.width - selected.w - mmToPt(20), y: size.height - selected.h - mmToPt(25), rotation: 0 });
   };
   const resetSize = () => {
     if (!selected) return;
+    if (isHeader(selected)) { const d = headerFor(selected.page, selected); patchSelected({ w: d.w, h: d.h, x: d.x, y: d.y }); return; }
     const w = mmToPt(SEAL_MM.default);
     patchSelected({ w, h: w * aspect, x: selected.x + (selected.w - w) / 2, y: selected.y + (selected.h - w * aspect) / 2 });
   };
 
   // Left-panel controls change the selected seal (if any) and the defaults for new ones
-  const setColour = (colour: string) => { setDefaults((d) => ({ ...d, colour })); patchSelected({ colour }); };
-  const setOpacity = (opacity: number) => { setDefaults((d) => ({ ...d, opacity })); patchSelected({ opacity }, 'opacity'); };
-  const setRotation = (rotation: number) => { setDefaults((d) => ({ ...d, rotation })); patchSelected({ rotation }, 'rotation'); };
+  // (the ink controls leave a selected company header alone)
+  const selectedSeal = selected && !isHeader(selected) ? selected : null;
+  const patchSeal = (patch: Partial<Placement>, key = '') => { if (selectedSeal) patchSelected(patch, key); };
+  const setColour = (colour: string) => { setDefaults((d) => ({ ...d, colour })); patchSeal({ colour }); };
+  const setOpacity = (opacity: number) => { setDefaults((d) => ({ ...d, opacity })); patchSeal({ opacity }, 'opacity'); };
+  const setRotation = (rotation: number) => { setDefaults((d) => ({ ...d, rotation })); patchSeal({ rotation }, 'rotation'); };
   const setSizeMm = (mm: number) => {
     const v = clamp(mm, SEAL_MM.min, SEAL_MM.max);
     setDefaults((d) => ({ ...d, sizeMm: v }));
-    if (selected) {
+    if (selected && selectedSeal) {
       const w = mmToPt(v), h = lockAspect ? w * (selected.h / selected.w) : selected.h;
       patchSelected({ w, h, x: selected.x + (selected.w - w) / 2, y: selected.y + (selected.h - h) / 2 }, 'size');
     }
@@ -150,7 +199,7 @@ export default function App() {
       setZoom(1);
       setSelectedId(null);
       // A new document starts without seals; the seal design is kept
-      setHist(createHistory({ design, placements: [] }));
+      setHist(createHistory({ design, letterhead, placements: [] }));
       const unit = d.kind === 'xlsx' ? 'sheet' : d.kind === 'pptx' ? 'slide' : 'page';
       toast(`${d.name} opened${d.kind !== 'image' ? ` · ${d.pages.length} ${unit}${d.pages.length > 1 ? 's' : ''}` : ''}. Click "Insert seal" to stamp it.`);
     } catch (e) {
@@ -161,9 +210,9 @@ export default function App() {
   const build = async () => {
     if (!doc) throw new Error('Upload a document first');
     if (!placements.length) throw new Error('Insert at least one seal first');
-    if (doc.kind === 'pdf') return { kind: 'pdf' as const, bytes: await exportPdf(doc, design, placements) };
-    if (doc.kind === 'image') return { kind: 'image' as const, blob: await exportImage(doc, design, placements) };
-    return { kind: 'office' as const, blob: await exportOffice(doc, design, placements) };
+    if (doc.kind === 'pdf') return { kind: 'pdf' as const, bytes: await exportPdf(doc, { design, letterhead }, placements) };
+    if (doc.kind === 'image') return { kind: 'image' as const, blob: await exportImage(doc, { design, letterhead }, placements) };
+    return { kind: 'office' as const, blob: await exportOffice(doc, { design, letterhead }, placements) };
   };
   const downloadDoc = async () => {
     setBusy('Creating the stamped file…');
@@ -185,10 +234,10 @@ export default function App() {
   };
   const closePreview = () => { if (preview?.kind === 'image') URL.revokeObjectURL(preview.url); setPreview(null); };
 
-  const sealColour = selected?.colour ?? defaults.colour;
-  const sealOpacity = selected?.opacity ?? defaults.opacity;
-  const sealRotation = selected?.rotation ?? defaults.rotation;
-  const sealWidthMm = selected ? (selected.w * 25.4) / 72 : defaults.sizeMm;
+  const sealColour = selectedSeal?.colour ?? defaults.colour;
+  const sealOpacity = selectedSeal?.opacity ?? defaults.opacity;
+  const sealRotation = selectedSeal?.rotation ?? defaults.rotation;
+  const sealWidthMm = selectedSeal ? (selectedSeal.w * 25.4) / 72 : defaults.sizeMm;
   const fileStem = design.companyName.trim().replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'seal';
   const downloadSealPng = async () => {
     setBusy('Creating the seal image…');
@@ -205,7 +254,7 @@ export default function App() {
 
   // ---------- persistence ----------
   const saveDesign = () => {
-    const err = saveSettings({ design, ...defaults });
+    const err = saveSettings({ design, letterhead, ...defaults });
     toast(err || 'Seal design saved in this browser: it will be used for your next documents too', !!err);
   };
   const resetDesign = () => {
@@ -214,7 +263,7 @@ export default function App() {
     setDefaults({ colour: DEFAULT_SETTINGS.colour, opacity: DEFAULT_SETTINGS.opacity, rotation: DEFAULT_SETTINGS.rotation, sizeMm: DEFAULT_SETTINGS.sizeMm });
     const w = mmToPt(DEFAULT_SETTINGS.sizeMm);
     const a = sealAspect(DEFAULT_SETTINGS.design);
-    update({ design: DEFAULT_SETTINGS.design, placements: placements.map((p) => fitPage({ ...p, w, h: w * a })) });
+    update({ ...hist.present, design: DEFAULT_SETTINGS.design, placements: placements.map((p) => (isHeader(p) ? p : fitPage({ ...p, w, h: w * a }))) });
   };
 
   // ---------- keyboard ----------
@@ -240,7 +289,9 @@ export default function App() {
 
   // Seal images for the editor (one per colour; opacity and rotation are applied with CSS)
   const srcCache = useMemo(() => new Map<string, string>(), [design]);
+  const headerSrc = useMemo(() => svgToDataUrl(buildLetterheadSvg(letterhead)), [letterhead]);
   const sealSrc = (p: Placement) => {
+    if (isHeader(p)) return headerSrc;
     let s = srcCache.get(p.colour);
     if (!s) { s = svgToDataUrl(buildSealSvg(design, { colour: p.colour, idPrefix: `p${p.colour.slice(1)}` })); srcCache.set(p.colour, s); }
     return s;
@@ -255,6 +306,7 @@ export default function App() {
           <p className="text-muted text-xs mt-1">Company seals and stamps for {design.companyName || 'your company'} · documents stay on this device</p>
         </div>
         <div className="flex gap-2">
+          <button className="btn" onClick={() => addHeader(false)} disabled={!doc} title="Company header (letterhead) at the top of this page">＋ Insert header</button>
           <button className="btn btn-primary" onClick={() => addSeal()} disabled={!doc}>＋ Insert seal</button>
         </div>
       </header>
@@ -264,13 +316,16 @@ export default function App() {
           design={design} setDesign={setDesign} chooseTemplate={chooseTemplate}
           colour={sealColour} setColour={setColour} opacity={sealOpacity} setOpacity={setOpacity}
           rotation={sealRotation} setRotation={setRotation} sizeMm={sealWidthMm} setSizeMm={setSizeMm}
-          onFile={openFile} docName={doc?.name} onSave={saveDesign} onReset={resetDesign} hasSelection={!!selected}
-        />
+          onFile={openFile} docName={doc?.name} onSave={saveDesign} onReset={resetDesign} hasSelection={!!selectedSeal}
+        >
+          <HeaderPanel letterhead={letterhead} setLetterhead={setLetterhead} onInsert={addHeader} onDownloadPng={downloadHeaderPng}
+            hasDoc={!!doc} pageCount={doc?.pages.length ?? 0} />
+        </LeftPanel>
 
         <main className="panel flex-1 min-w-0 min-h-[420px] overflow-hidden">
           {doc ? (
             <DocumentView doc={doc} page={page} setPage={setPage} zoom={zoom} setZoom={setZoom} placements={placements}
-              selectedId={selectedId} setSelectedId={setSelectedId} sealSrc={sealSrc} lockAspect={lockAspect} limits={limits}
+              selectedId={selectedId} setSelectedId={setSelectedId} sealSrc={sealSrc} lockAspect={lockAspect} limits={limitsFor}
               onGestureStart={onGestureStart} onLiveChange={onLiveChange} onGestureEnd={onGestureEnd}
               onAddAt={(pg, x, y) => addSeal(pg, { x, y })} />
           ) : (
@@ -291,6 +346,7 @@ export default function App() {
           patch={patchSelected} onApplyAll={applyToAllPages} onResetPosition={resetPosition} onResetSize={resetSize}
           onDuplicate={duplicateSelected} onDelete={removeSelected} setColour={setColour} count={placements.length}
           pageCount={doc?.pages.length ?? 0} page={page}
+          sizeRange={selected && isHeader(selected) ? { min: 40, max: Math.round((pageSize(selected.page).width * 25.4) / 72) } : { min: SEAL_MM.min, max: SEAL_MM.max }}
         />
       </div>
 

@@ -18,6 +18,8 @@ interface Props {
   count: number;
   pageCount: number;
   page: number;
+  /** Allowed width in mm for the selected item (seals 15-100, the header up to the page width) */
+  sizeRange: { min: number; max: number };
 }
 
 export function RightPanel(p: Props) {
@@ -39,21 +41,22 @@ export function RightPanel(p: Props) {
     );
   }
 
+  const header = s.kind === 'header';
   const wMm = ptToMm(s.w), hMm = ptToMm(s.h);
   const setW = (mm: number) => {
-    const w = mmToPt(Math.min(SEAL_MM.max, Math.max(SEAL_MM.min, mm)));
+    const w = mmToPt(Math.min(p.sizeRange.max, Math.max(p.sizeRange.min, mm)));
     const h = p.aspectLocked ? w * (s.h / s.w) : s.h;
     p.patch({ w, h, x: s.x + (s.w - w) / 2, y: s.y + (s.h - h) / 2 }, 'w');
   };
   const setH = (mm: number) => {
-    const h = mmToPt(Math.min(SEAL_MM.max, Math.max(5, mm)));
+    const h = mmToPt(Math.min(header ? 400 : SEAL_MM.max, Math.max(5, mm)));
     const w = p.aspectLocked ? h * (s.w / s.h) : s.w;
     p.patch({ w, h, x: s.x + (s.w - w) / 2, y: s.y + (s.h - h) / 2 }, 'h');
   };
 
   return (
     <aside className="panel lg:w-64 shrink-0 p-4 space-y-4 overflow-y-auto text-sm">
-      <h2 className="section-title">Selected seal <span className="normal-case tracking-normal font-normal text-muted">· page {s.page + 1}</span></h2>
+      <h2 className="section-title">{header ? 'Company header' : 'Selected seal'} <span className="normal-case tracking-normal font-normal text-muted">· page {s.page + 1}</span></h2>
 
       <div className="grid grid-cols-2 gap-2">
         <Num label="X (mm)" value={ptToMm(s.x)} onChange={(v) => p.patch({ x: mmToPt(v) }, 'x')} />
@@ -66,7 +69,7 @@ export function RightPanel(p: Props) {
       <label className="check"><input type="checkbox" checked={p.aspectLocked} onChange={(e) => p.setAspectLocked(e.target.checked)} /> Lock aspect ratio</label>
 
       <label className="field">Size
-        <input type="range" min={SEAL_MM.min} max={SEAL_MM.max} step={0.5} value={round(wMm, 1)} onChange={(e) => setW(Number(e.target.value))} className="w-full accent-[#D4A032]" />
+        <input type="range" min={p.sizeRange.min} max={p.sizeRange.max} step={0.5} value={round(wMm, 1)} onChange={(e) => setW(Number(e.target.value))} className="w-full accent-[#D4A032]" />
       </label>
 
       <div className="grid grid-cols-2 gap-2">
@@ -74,13 +77,13 @@ export function RightPanel(p: Props) {
         <Num label="Opacity (%)" value={s.opacity * 100} step={5} onChange={(v) => p.patch({ opacity: Math.min(1, Math.max(0.1, v / 100)) }, 'op')} />
       </div>
 
-      <div className="flex gap-2">
+      {header ? <p className="text-xs text-muted">Edit the header's text, logo and colours under “6 · Company header” on the left.{p.doc?.kind === 'docx' && <><br /><br />In Word it goes into the page header (every page, or only the first page if you put it only on page 1), and the text moves down to make room.</>}</p> : <div className="flex gap-2">
         {SEAL_COLOURS.map((c) => (
           <button key={c.value} onClick={() => p.setColour(c.value)} title={c.name} aria-label={c.name}
             className={`h-7 flex-1 rounded-md border ${s.colour.toUpperCase() === c.value ? 'ring-2 ring-gold border-transparent' : 'border-white/20'}`}
             style={{ background: c.value }} />
         ))}
-      </div>
+      </div>}
 
       <div className="grid grid-cols-2 gap-2 pt-2 border-t border-gold/15">
         <button className="btn btn-sm" onClick={p.onResetSize}>Reset size</button>
