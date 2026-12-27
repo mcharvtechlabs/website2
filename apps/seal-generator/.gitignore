@@ -1,0 +1,5 @@
+node_modules/
+*.log
+*.tsbuildinfo
+# The website serves the built app straight from dist/ (no build step on the hosting)
+!dist/

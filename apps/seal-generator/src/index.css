@@ -1,0 +1,41 @@
+@import "tailwindcss";
+
+/* Same palette and fonts as the company website */
+@theme {
+  --color-navy: #060D1A;
+  --color-navy2: #0C1E35;
+  --color-navy3: #142848;
+  --color-navy4: #1A3258;
+  --color-gold: #D4A032;
+  --color-gold2: #F0BE56;
+  --color-cream: #F4F1EA;
+  --color-ink: #C8D8E8;
+  --color-muted: #7A95B0;
+  --font-sans: 'Barlow', system-ui, sans-serif;
+  --font-display: 'Barlow Condensed', 'Barlow', sans-serif;
+}
+
+html, body, #root { height: 100%; }
+body { background: var(--color-navy); color: var(--color-ink); font-family: var(--font-sans); }
+
+@layer components {
+  .panel { @apply bg-navy2 border border-gold/20 rounded-xl; }
+  .section-title { @apply font-display font-extrabold uppercase tracking-[1.5px] text-gold2 text-sm mb-2; }
+  .field { @apply flex flex-col gap-1 text-[11px] uppercase tracking-wider text-muted font-semibold; }
+  .input { @apply w-full bg-navy/80 border border-gold/20 rounded-md px-2.5 py-1.5 text-sm text-cream normal-case tracking-normal font-normal outline-none focus:border-gold; }
+  .btn { @apply inline-flex items-center justify-center gap-1.5 rounded-md border border-gold px-3 py-1.5 font-display font-bold uppercase tracking-wider text-sm text-gold2 hover:bg-gold/10 disabled:opacity-40 disabled:cursor-not-allowed transition; }
+  .btn-primary { @apply bg-gradient-to-br from-gold to-gold2 text-navy border-transparent hover:brightness-110 hover:bg-transparent; }
+  .btn-danger { @apply border-red-400 text-red-300 hover:bg-red-400/10; }
+  .btn-sm { @apply px-2 py-1 text-xs; }
+  .check { @apply flex items-center gap-2 text-sm text-ink normal-case tracking-normal font-normal; }
+  input[type=range] { accent-color: var(--color-gold); }
+  input[type=checkbox] { accent-color: var(--color-gold); }
+}
+
+.checker {
+  background-color: #fff;
+  background-image: linear-gradient(45deg, #e5e7eb 25%, transparent 25%), linear-gradient(-45deg, #e5e7eb 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #e5e7eb 75%), linear-gradient(-45deg, transparent 75%, #e5e7eb 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}

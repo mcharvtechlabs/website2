@@ -430,6 +430,10 @@ main::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px;}
         <span class="sidebar-icon">📅</span>
         <span>Appointments</span>
       </a>
+      <a class="sidebar-link" onclick="showSection('sealgenerator')">
+        <span class="sidebar-icon">🔏</span>
+        <span>Seal Generator</span>
+      </a>
       <a class="sidebar-link" onclick="openExternalApp('airindia')" title="Opens in a new tab">
         <span class="sidebar-icon">✈️</span>
         <span>Air India AIBiz ↗</span>
@@ -651,6 +655,25 @@ main::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px;}
           <div class="app-body">
             <p class="app-desc">Add, edit and delete appointments with customer, service, date and time. Get email notifications and automatic reminders, and share any appointment on WhatsApp.</p>
             <div class="app-action" onclick="showSection('appointments')">
+              <div class="app-action-text">Launch Application →</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="app-card">
+          <div class="app-header">
+            <div class="app-header-left">
+              <div class="app-icon">🔏</div>
+              <div class="app-header-text">
+                <h3>Seal Generator</h3>
+                <p>Company seals &amp; document stamps</p>
+              </div>
+            </div>
+            <div class="app-status">Active</div>
+          </div>
+          <div class="app-body">
+            <p class="app-desc">Make company, director and signatory seals, then stamp them on PDFs and images. Download the stamped file, or the seal as PNG/SVG for Word and Excel. Documents never leave your computer.</p>
+            <div class="app-action" onclick="showSection('sealgenerator')">
               <div class="app-action-text">Launch Application →</div>
             </div>
           </div>
@@ -1122,7 +1145,7 @@ window.addEventListener('load', async () => {
 // Section Management
 function showSection(sectionName) {
   // If it's an app section, open modal instead
-  const appSections = ['invoice', 'report', 'resume', 'tds', 'letter', 'slotbooking', 'appointments'];
+  const appSections = ['invoice', 'report', 'resume', 'tds', 'letter', 'slotbooking', 'appointments', 'sealgenerator'];
   if (appSections.includes(sectionName)) {
     openAppModal(sectionName);
     return;
@@ -1181,6 +1204,10 @@ function openAppModal(appName) {
     'appointments': {
       title: '📅 Appointments',
       url: '/apps/appointments/'
+    },
+    'sealgenerator': {
+      title: '🔏 Seal Generator',
+      url: '/apps/seal-generator/'
     }
   };
   

@@ -432,6 +432,9 @@ app.use('/apps/slot-booking', express.static(join(rootDir, 'apps/slot-booking/fr
 // Serve Appointments (frontend only; its API needs the admin session)
 app.use('/apps/appointments', express.static(join(rootDir, 'apps/appointments/frontend')));
 
+// Serve Seal Generator (built React app; documents are processed in the browser only)
+app.use('/apps/seal-generator', express.static(join(rootDir, 'apps/seal-generator/dist')));
+
 // Serve Letter Generator (frontend only)
 app.use('/apps/letter-generator', express.static(join(rootDir, 'apps/letter-generator/frontend')));
 
