@@ -82,7 +82,7 @@ function loadConfig() {
   intervalMin: Math.max(1, Number(env('CHECK_INTERVAL_MINUTES', '5')) || 5),
   repeatAlerts: bool('REPEAT_ALERTS', 'false'),
   alertOnStart: bool('ALERT_ON_START', 'true'),
-  quietStart: env('QUIET_START', '23:58'), // no checks from this time...
+  quietStart: env('QUIET_START', '23:40'), // no checks from this time (DVSA's change service closes at 23:40)...
   quietEnd: env('QUIET_END', '06:00'),     // ...until this time (local time, 24h)
   autoOpenLogin: bool('AUTO_OPEN_LOGIN', 'true') && !SERVER_MODE,
   smtp: {
@@ -508,15 +508,38 @@ const TESTI = 'https://testi.app';
 // Kept beside the sign-in (the persistent data folder), so a restart or redeploy
 // still respects Testi's wait instead of asking again straight away
 const API_STATE_FILE = `${SESSION_FILE.replace(/\.json$/, '')}-api.json`;
+// Testi allows only so many fresh lists (its own site shows "Refresh limit reached" too), and asking
+// too often earns waits of up to a day. So fresh lists are paced: at least `gapMin` minutes apart.
+// Each "too many requests" doubles the gap (up to MAX_GAP_MIN); every 12 calm hours halve it again,
+// back down to the "Check every" setting. Checks in between reuse the last list.
+const MAX_GAP_MIN = 30;
+const START_GAP_MIN = 5;
+const CALM_MS = 12 * 3600 * 1000;
 const api = (() => {
-  try { const s = JSON.parse(fs.readFileSync(API_STATE_FILE, 'utf8')); return { userId: s.userId || '', retryUntil: Number(s.retryUntil) || 0, last: s.last || null, sessionMtime: Number(s.sessionMtime) || 0 }; }
-  catch { return { userId: '', retryUntil: 0, last: null, sessionMtime: 0 }; } // last: { slots, at }
+  const base = { userId: '', retryUntil: 0, last: null, sessionMtime: 0, gapMin: START_GAP_MIN, lastFetchAt: 0, calmSince: 0 };
+  try {
+    const s = JSON.parse(fs.readFileSync(API_STATE_FILE, 'utf8'));
+    return { ...base, userId: s.userId || '', retryUntil: Number(s.retryUntil) || 0, last: s.last || null, sessionMtime: Number(s.sessionMtime) || 0,
+      gapMin: Number(s.gapMin) || START_GAP_MIN, lastFetchAt: Number(s.lastFetchAt) || Number(s.last?.at) || 0, calmSince: Number(s.calmSince) || 0 };
+  } catch { return base; } // last: { slots, at }
 })();
+/** "16:36", or "Tue 29 Dec 16:36" when it isn't today (UK time, like DVSA) */
+function whenText(ms) {
+  const tz = { timeZone: 'Europe/London' };
+  const time = new Date(ms).toLocaleTimeString('en-GB', { ...tz, hour: '2-digit', minute: '2-digit' });
+  const day = (t) => new Date(t).toLocaleDateString('en-GB', tz);
+  return day(ms) === day(Date.now()) ? time : `${new Date(ms).toLocaleDateString('en-GB', { ...tz, weekday: 'short', day: 'numeric', month: 'short' })} ${time}`;
+}
 /** What the admin panel's "View Testi data" window shows: Testi's last fresh answer and the next allowed fetch. */
 function updateTestiStatus() {
   agent.testi = {
     fetchedAt: api.last?.at ? new Date(api.last.at).toISOString() : null,
-    nextAllowedAt: api.retryUntil > Date.now() ? new Date(api.retryUntil).toISOString() : null,
+    nextAllowedAt: (() => { // Testi's own wait, or our pacing, whichever is later
+      const pace = api.lastFetchAt ? api.lastFetchAt + Math.max(cfg.intervalMin, api.gapMin) * 60000 - 15000 : 0;
+      const t = Math.max(api.retryUntil, pace);
+      return t > Date.now() ? new Date(t).toISOString() : null;
+    })(),
+    gapMin: Math.max(cfg.intervalMin, api.gapMin),
     slots: api.last?.slots || [],
     raw: api.last?.raw || '',
   };
@@ -607,15 +630,21 @@ async function checkViaApi() {
     const slots = api.last.slots;
     return { status: slots.length ? 'found' : 'none', slots, url: `${TESTI}/app`, note };
   };
-  const nextAt = () => new Date(api.retryUntil).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const nextAt = () => whenText(api.retryUntil);
   if (api.retryUntil && api.sessionMtime && mtime(SESSION_FILE) !== api.sessionMtime) {
     log('New Testi sign-in uploaded: trying it straight away'); // the wait belonged to the old sign-in
     api.retryUntil = 0; api.userId = '';
     saveApiState();
   }
   if (Date.now() < api.retryUntil) {
-    if (api.last) return fromLast(`Testi's list from ${new Date(api.last.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}; Testi allows a fresh one at ${nextAt()}`);
+    if (api.last) return fromLast(`Testi's list from ${whenText(api.last.at)}; Testi allows a fresh one at ${nextAt()}`);
     return { status: 'waiting', url: '', note: `Testi allows the next check at ${nextAt()}` };
+  }
+  // Pacing: not more than one fresh list per gapMin (never less than the "Check every" setting)
+  const gap = Math.max(cfg.intervalMin, api.gapMin);
+  const paceUntil = api.lastFetchAt + gap * 60000 - 15000; // checks are spread ±20%, so allow a little slack
+  if (api.last && Date.now() < paceUntil) {
+    return fromLast(`Testi's list from ${whenText(api.last.at)}; next fresh one at ${whenText(paceUntil)} (one every ${gap} min, to stay within Testi's limit)`);
   }
   const { st, cookies } = sessionCookies();
   if (!cookies.some((c) => /session/i.test(c.name))) return { status: 'logged-out', url: '' };
@@ -648,8 +677,11 @@ async function checkViaApi() {
     if (Number.isFinite(wait) && wait > 0) { // Testi's limit: wait as long as it asks
       api.retryUntil = Date.now() + wait * 1000 + 30000;
       api.sessionMtime = mtime(SESSION_FILE);
+      // and fetch less often afterwards
+      api.gapMin = Math.min(MAX_GAP_MIN, Math.max(cfg.intervalMin, api.gapMin) * 2);
+      api.calmSince = 0;
       saveApiState();
-      log(`Testi limits how often the list can be fetched: next fetch at ${nextAt()}`);
+      log(`Testi limits how often the list can be fetched: next fetch at ${nextAt()}, then at most one every ${api.gapMin} min`);
       if (api.last) return fromLast(`Testi allows a fresh list at ${nextAt()}`);
       return { status: 'waiting', url: '', note: `Testi allows the next check at ${nextAt()}` };
     }
@@ -658,6 +690,14 @@ async function checkViaApi() {
   const slots = slotsFromApi(r.result);
   if (!slots) throw new Error(`Testi's answer was not a list of centres: ${JSON.stringify(r.result).slice(0, 200)}`);
   api.last = { slots, at: Date.now(), raw: JSON.stringify(r.result, null, 2).slice(0, 8000) };
+  api.lastFetchAt = Date.now();
+  // After 12 hours without Testi's limit, fetch more often again (down to the "Check every" setting)
+  if (!api.calmSince) api.calmSince = Date.now();
+  else if (Date.now() - api.calmSince >= CALM_MS && api.gapMin > cfg.intervalMin) {
+    api.gapMin = Math.max(cfg.intervalMin, Math.round(api.gapMin / 2));
+    api.calmSince = Date.now();
+    log(`No Testi limit for 12 hours: fresh list now every ${api.gapMin} min`);
+  }
   saveApiState();
   return { status: slots.length ? 'found' : 'none', slots, url: `${TESTI}/app` };
 }
@@ -1038,18 +1078,20 @@ async function loginEnterCode(code) {
 // ---------- quiet hours ----------
 const toMin = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + (m || 0); };
 
-/** Milliseconds until quiet hours end, or 0 if it is not quiet hours now. Handles windows that cross midnight. */
+/**
+ * Milliseconds until quiet hours end, or 0 if it is not quiet hours now. Handles windows that cross
+ * midnight. Times are UK time (DVSA's hours), whatever time zone the server runs in.
+ */
 function msUntilQuietEnd(now = new Date()) {
   if (!cfg.quietStart || !cfg.quietEnd) return 0;
   const start = toMin(cfg.quietStart);
   const end = toMin(cfg.quietEnd);
-  const cur = now.getHours() * 60 + now.getMinutes();
+  const [h, m, s] = now.toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour12: false }).split(':').map(Number);
+  const cur = (h % 24) * 60 + m;
   const quiet = start <= end ? cur >= start && cur < end : cur >= start || cur < end;
   if (!quiet) return 0;
-  const resume = new Date(now);
-  resume.setHours(Math.floor(end / 60), end % 60, 0, 0);
-  if (resume <= now) resume.setDate(resume.getDate() + 1);
-  return resume - now;
+  const mins = (end - cur + 1440) % 1440 || 1440;
+  return mins * 60000 - s * 1000;
 }
 
 

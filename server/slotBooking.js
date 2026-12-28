@@ -33,7 +33,7 @@ const withAlwaysTo = (list) => {
 const DEFAULT_SETTINGS = {
   paused: false,
   intervalMin: 2,
-  quietStart: '23:58',
+  quietStart: '23:40', // DVSA's change-booking service is closed 23:40-06:00
   quietEnd: '06:00',
   emailTo: '',
   adminEmail: '',
@@ -60,6 +60,8 @@ export function createSlotBookingRouter({ verifyAdmin, dataDir }) {
       d = { settings: { ...DEFAULT_SETTINGS }, settingsSeeded: false, status: {}, log: [], alerts: [], commands: {} };
     }
     d.settings = { ...DEFAULT_SETTINGS, ...d.settings, emailTo: withAlwaysTo(d.settings?.emailTo) };
+    // The old default pause began at 23:58; DVSA's change service closes at 23:40, so checks after that are wasted
+    if (d.settings.quietStart === '23:58') d.settings.quietStart = '23:40';
     return d;
   };
   const save = (d) => {
