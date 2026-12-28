@@ -51,6 +51,9 @@ const SERVER_MODE = (process.env.MONITOR_MODE || '').trim().toLowerCase() === 's
 const SESSION_FILE = (process.env.SESSION_FILE || '').trim() || path.join(ROOT, 'session.json');
 // Server mode checks through Testi's data request unless CHECK_METHOD=browser
 const API_MODE = SERVER_MODE && (process.env.CHECK_METHOD || '').trim().toLowerCase() !== 'browser';
+// PC only, CHECK_METHOD=watch: open Testi's page once, keep it open and read the lists the page
+// fetches by itself (about once a minute). The monitor never reloads it.
+const WATCH_MODE = !SERVER_MODE && (process.env.CHECK_METHOD || '').trim().toLowerCase() === 'watch';
 
 // Matches a slot line such as "Monday 17 May 2027 8:00am"
 const DEFAULT_PATTERN = String.raw`^(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day\s+\d{1,2}\s+[A-Za-z]+\s+\d{4}\s+\d{1,2}:\d{2}\s*(am|pm)$`;
@@ -75,6 +78,8 @@ function loadConfig() {
   profileDir: path.resolve(ROOT, env('CHROME_PROFILE_DIR', 'chrome-profile')),
   chromePath: env('CHROME_PATH'),
   headless: bool('HEADLESS', 'true') && !args.has('--headed'),
+  reloadPage: bool('RELOAD_PAGE', 'false'), // watch mode: reload Testi's page on every check
+
   loginMarker: env('LOGIN_PAGE_TEXT', 'Send code'),
   apptPattern: env('APPOINTMENT_TEXT_PATTERN', DEFAULT_PATTERN),
   apptSel: env('APPOINTMENT_SELECTOR'),
@@ -702,9 +707,95 @@ async function checkViaApi() {
   return { status: slots.length ? 'found' : 'none', slots, url: `${TESTI}/app` };
 }
 
+// ---------- PC watch mode: Testi's page stays open (reloaded on each check with RELOAD_PAGE) ----------
+// Testi's page fetches the list only when it loads (or its refresh is tapped); a reload within a
+// minute of the last fetch shows its saved copy without asking Testi again.
+const watch = { context: null, page: null, last: null, limitUntil: 0, loggedOut: false, fetches: 0, since: Date.now() };
+const sinceText = () => `${watch.fetches} fresh list(s) since ${whenText(watch.since)}`;
+
+/** Every slot list Testi's own page fetches: keep it, and check straight away when it changes. */
+function onTestiResponse(res) {
+  if (!/[?&]method=get-available-tests\b/.test(res.url())) return;
+  if (res.status() === 401) { watch.loggedOut = true; return; }
+  res.json().then((body) => {
+    if (body?.error) {
+      const wait = Number(body.error.retryAfterSeconds);
+      if (Number.isFinite(wait) && wait > 0) {
+        watch.limitUntil = Date.now() + wait * 1000;
+        log(`Testi's page reached its refresh limit after ${sinceText()}; next fresh list allowed at ${whenText(watch.limitUntil)}`);
+      } else if (/unauth|not signed|login/i.test(body.error.message || '')) watch.loggedOut = true;
+      else log(`Testi's page got an error: ${body.error.message || JSON.stringify(body.error).slice(0, 150)}`);
+      return;
+    }
+    const slots = slotsFromApi(body?.result);
+    if (!slots) { log(`Testi's page got an answer that is not a list of centres: ${JSON.stringify(body?.result).slice(0, 150)}`); return; }
+    const changed = !watch.last || JSON.stringify(watch.last.slots) !== JSON.stringify(slots);
+    watch.last = { slots, at: Date.now() };
+    watch.limitUntil = 0;
+    watch.fetches++;
+    log(`Testi's page got a fresh list (${sinceText()})`);
+    if (changed && agent.state === 'waiting') { checkNowRequested = true; if (wake) wake(); }
+  }).catch(() => {}); // not JSON (e.g. a Cloudflare page): the next check sees the page itself
+}
+
+async function closeWatch() {
+  const c = watch.context;
+  watch.context = null;
+  watch.page = null;
+  if (c) { await c.close().catch(() => {}); log('Closed the Testi page'); }
+}
+
+async function openWatch() {
+  await closeWatch();
+  try {
+    watch.context = await chromium.launchPersistentContext(cfg.profileDir, {
+      channel: 'chrome', headless: cfg.headless, viewport: { width: 1280, height: 900 },
+    });
+  } catch (e) {
+    if (/ProcessSingleton|already in use|lock/i.test(e.message)) {
+      throw new Error('The Chrome profile is in use. Close the Testi Chrome window and the check will run next time.');
+    }
+    throw e;
+  }
+  const context = watch.context;
+  context.on('close', () => { if (watch.context === context) { watch.context = null; watch.page = null; } });
+  context.on('response', onTestiResponse);
+  watch.page = context.pages()[0] || await context.newPage();
+  watch.page.on('crash', () => log('The Testi page crashed; it will be opened again at the next check'));
+  watch.loggedOut = false;
+  watch.limitUntil = 0;
+  log(`Opening ${cfg.appointmentsUrl} (the page is kept open${cfg.reloadPage ? ' and reloaded on each check' : ''})`);
+  await watch.page.goto(cfg.appointmentsUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
+  for (let i = 0; i < 30 && !watch.last && !watch.loggedOut && !watch.limitUntil; i++) await sleep(1000);
+}
+
+async function checkViaWatch() {
+  if (!watch.page || watch.page.isClosed()) await openWatch();
+  else if (cfg.reloadPage && !(watch.limitUntil > Date.now())) { // while Testi says wait, don't reload
+    const before = watch.last?.at || 0;
+    await watch.page.reload({ waitUntil: 'domcontentloaded', timeout: 45000 });
+    for (let i = 0; i < 30 && (watch.last?.at || 0) === before && !watch.loggedOut && !(watch.limitUntil > Date.now()); i++) await sleep(1000);
+  }
+  const page = watch.page;
+  const url = page.url();
+  if (/just a moment|attention required/i.test(await page.title().catch(() => ''))) return { status: 'blocked', url };
+  if (watch.loggedOut || /\/login/i.test(new URL(url).pathname)) {
+    await closeWatch(); // the sign-in window needs the same Chrome profile
+    watch.last = null;
+    return { status: 'logged-out', url };
+  }
+  const limit = watch.limitUntil > Date.now() ? `; it fetches again at ${whenText(watch.limitUntil)}` : '';
+  if (!watch.last) {
+    return { status: 'waiting', url, note: limit ? `Testi's page reached its refresh limit${limit}` : 'Waiting for Testi\'s page to load the list' };
+  }
+  const slots = watch.last.slots;
+  return { status: slots.length ? 'found' : 'none', slots, url, note: `Testi's page, list from ${whenText(watch.last.at)}${limit}` };
+}
+
 // ---------- the check ----------
 async function checkOnce() {
   if (API_MODE) return checkViaApi();
+  if (WATCH_MODE) return checkViaWatch();
   let context;
   let browser;
   if (SERVER_MODE) {
@@ -1121,12 +1212,17 @@ function msUntilQuietEnd(now = new Date()) {
     log('No saved sign-in yet. Opening the login window first.');
     await openLoginWindow();
   }
-  if (args.has('--once')) { await runCheck(); setState('stopped'); await heartbeat(); return; }
+  if (args.has('--once')) { await runCheck(); await closeWatch(); setState('stopped'); await heartbeat(); return; }
 
   if (SERVER_MODE) {
     log(`Server mode: using the uploaded Testi sign-in (${SESSION_FILE})`);
     if (API_MODE) log('Checking through Testi\'s data request (no browser needed)');
     else { logEnvironment(); await browserSelfTest(); }
+  }
+  if (WATCH_MODE) {
+    log(cfg.reloadPage
+      ? `Watch mode: Testi's page stays open and is reloaded every ~${cfg.intervalMin} min (not while Testi says to wait)`
+      : 'Watch mode: Testi\'s page is opened once and left open; the monitor reads the lists it fetches and never reloads it');
   }
   log(`Monitoring ${cfg.appointmentsUrl} every ~${cfg.intervalMin} min, paused ${cfg.quietStart}-${cfg.quietEnd}. Press Ctrl+C to stop.`);
   // A fresh start (the very first run, or "Start monitor" pressed after Stop) sends the "started" email
@@ -1142,6 +1238,7 @@ function msUntilQuietEnd(now = new Date()) {
     log('Stopping...');
     setState('stopped');
     await closeLoginSession().catch(() => {});
+    await closeWatch();
     await Promise.race([heartbeat(), sleep(6000)]);
     process.exit(0);
   };
@@ -1165,6 +1262,7 @@ function msUntilQuietEnd(now = new Date()) {
 
     if (cfg.paused && !force) {
       if (agent.state !== 'paused') { log('Paused from the admin panel'); setState('paused'); heartbeat(); }
+      await closeWatch(); // a page left open would keep fetching
       await waitFor(5 * 60000);
       continue;
     }
@@ -1175,6 +1273,7 @@ function msUntilQuietEnd(now = new Date()) {
         setState('quiet', Date.now() + quietMs);
         heartbeat();
       }
+      await closeWatch();
       await waitFor(quietMs);
       if (!msUntilQuietEnd()) log('Night pause over: resuming checks');
       continue;
