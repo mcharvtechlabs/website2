@@ -762,8 +762,7 @@ async function openWatch() {
   context.on('response', onTestiResponse);
   watch.page = context.pages()[0] || await context.newPage();
   watch.page.on('crash', () => log('The Testi page crashed; it will be opened again at the next check'));
-  watch.loggedOut = false;
-  watch.limitUntil = 0;
+  watch.loggedOut = false; // limitUntil is kept: Testi's wait still applies after a night pause or crash
   log(`Opening ${cfg.appointmentsUrl} (the page is kept open${cfg.reloadPage ? ' and reloaded on each check' : ''})`);
   await watch.page.goto(cfg.appointmentsUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
   for (let i = 0; i < 30 && !watch.last && !watch.loggedOut && !watch.limitUntil; i++) await sleep(1000);
