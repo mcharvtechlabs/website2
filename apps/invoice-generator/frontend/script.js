@@ -1293,12 +1293,11 @@ function printInvoice() {
     window.print();
 }
 
-// Download as PDF
-function downloadPDF() {
-    syncInvoiceFromForm();
-    if (!validateInvoice()) return;
-    generateInvoice();
-    switchTab('preview');
+/**
+ * Makes the invoice PDF in the browser (the live server cannot run a browser): the whole invoice
+ * (900px wide) on one A4 page, shrunk evenly to fit. Resolves to a jsPDF document.
+ */
+async function renderInvoicePdf() {
     const element = document.getElementById('invoicePreview');
     const documentNode = element.querySelector('.invoice-document');
     const originalTransform = documentNode.style.transform;
@@ -1308,21 +1307,47 @@ function downloadPDF() {
     documentNode.style.transform = 'none';
     documentNode.style.width = '900px';
     element.style.height = 'auto';
-    const opt = {
-        margin: 10,
-        filename: `${invoiceData.invoiceNumber}.pdf`,
-        image: { type: 'jpeg', quality: 0.98 },
-        html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
-        jsPDF: { orientation: 'portrait', unit: 'mm', format: 'a4' },
-        pagebreak: { mode: ['avoid-all', 'css', 'legacy'] }
-    };
-    
-    html2pdf().set(opt).from(element).save().finally(() => {
+    try {
+        // Capture the invoice itself, not the preview box (which is narrower and would cut it off).
+        // html2pdf lays the copy out at its page width, so that page is exactly 900px (238.125mm) wide;
+        // the PDF itself gets a normal A4 page below.
+        const worker = html2pdf().set({
+            margin: 0,
+            image: { type: 'jpeg', quality: 0.98 },
+            html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
+            jsPDF: { orientation: 'portrait', unit: 'mm', format: [900 * 25.4 / 96, 1200] }
+        }).from(documentNode);
+        const canvas = await worker.toCanvas().get('canvas');
+        const pdf = await worker.toPdf().get('pdf');
+        // Replace html2pdf's page split with a single page holding the whole invoice
+        pdf.addPage('a4', 'portrait');
+        while (pdf.getNumberOfPages() > 1) pdf.deletePage(1);
+        const page = { w: 210, h: 297, side: 5, top: 3 };
+        const scale = Math.min((page.w - 2 * page.side) / canvas.width, (page.h - 2 * page.top) / canvas.height);
+        const w = canvas.width * scale;
+        const h = canvas.height * scale;
+        pdf.addImage(canvas.toDataURL('image/jpeg', 0.98), 'JPEG', (page.w - w) / 2, page.top, w, h);
+        return pdf;
+    } finally {
         documentNode.style.transform = originalTransform;
         documentNode.style.width = originalWidth;
         element.style.height = originalHeight;
         fitInvoicePreview();
-    });
+    }
+}
+
+// Download as PDF
+async function downloadPDF() {
+    syncInvoiceFromForm();
+    if (!validateInvoice()) return;
+    generateInvoice();
+    switchTab('preview');
+    try {
+        (await renderInvoicePdf()).save(`${invoiceData.invoiceNumber}.pdf`);
+    } catch (error) {
+        console.error('PDF error:', error);
+        alert(`Could not create the PDF: ${error.message}`);
+    }
 }
 
 // Email Functions
@@ -1392,7 +1417,13 @@ async function sendInvoiceEmail() {
         const invoiceHTML = getCleanInvoiceHTML();
         const totals = calculateTotals();
         const amountWords = getAmountInWords(parseFloat(totals.grandTotal));
-        
+        // The PDF is made here, in the browser: the same file as "Download PDF"
+        showEmailStatus('⏳ Preparing the invoice PDF...', 'info');
+        const pdfDataUri = (await renderInvoicePdf()).output('datauristring');
+        const pdfBase64 = String(pdfDataUri).split(',')[1] || '';
+        if (!pdfBase64) throw new Error('Could not create the invoice PDF');
+        showEmailStatus(`⏳ Sending invoice to ${totalRecipients} recipient(s)...`, 'info');
+
         // Send one email with To/CC/BCC
         const response = await fetch('/api/send-invoice', {
             method: 'POST',
@@ -1401,6 +1432,7 @@ async function sendInvoiceEmail() {
             },
             body: JSON.stringify({
                 invoiceHTML: invoiceHTML,
+                pdfBase64: pdfBase64,
                 emailTo: emailTo,
                 emailCC: emailCC,
                 emailBCC: emailBCC,

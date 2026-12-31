@@ -136,18 +136,23 @@ app.post('/api/send-invoice', async (req, res) => {
       </html>
     `;
 
-    // Generate PDF using Puppeteer
-    // Use system Chrome on production, download on local dev
+    // The page sends the PDF it made in the browser: use it. (Hostinger stops any browser the server
+    // starts, so server-side rendering only works elsewhere, e.g. locally.)
+    let pdfBuffer = null;
+    if (typeof req.body.pdfBase64 === 'string' && req.body.pdfBase64) {
+      pdfBuffer = Buffer.from(req.body.pdfBase64, 'base64');
+      if (pdfBuffer.subarray(0, 5).toString('latin1') !== '%PDF-') {
+        return res.status(400).json({ success: false, message: 'The attached invoice is not a PDF' });
+      }
+    }
+
+    if (!pdfBuffer) {
+    // Generate PDF using Puppeteer's own Chrome (installed by "npm install")
     const launchOptions = {
       headless: 'new',
       args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
     };
-    
-    // On Render (production), use system-installed chromium
-    if (process.env.NODE_ENV === 'production') {
-      launchOptions.executablePath = '/usr/bin/chromium-browser' || '/usr/bin/chromium';
-    }
-    
+
     browser = await puppeteer.launch(launchOptions);
     
     const page = await browser.newPage();
@@ -185,7 +190,7 @@ app.post('/api/send-invoice', async (req, res) => {
       return Number.isFinite(uniformScale) ? Number(Math.max(0.1, uniformScale).toFixed(3)) : 1;
     });
     
-    const pdfBuffer = await page.pdf({
+    pdfBuffer = await page.pdf({
       format: 'A4',
       margin: { top: '3mm', bottom: '3mm', left: '5mm', right: '5mm' },
       printBackground: true,
@@ -195,6 +200,7 @@ app.post('/api/send-invoice', async (req, res) => {
     });
     await browser.close();
     browser = null;
+    }
 
     // Prepare email with attachment
     const mailOptions = {
