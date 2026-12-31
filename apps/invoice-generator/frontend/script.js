@@ -1304,29 +1304,41 @@ async function renderInvoicePdf() {
     const originalWidth = documentNode.style.width;
     const originalHeight = element.style.height;
 
+    const page = { w: 210, h: 297, side: 5, top: 3 }; // A4 in mm, with small margins
+    const fitRatio = (page.h - 2 * page.top) / (page.w - 2 * page.side);
+
     documentNode.style.transform = 'none';
-    documentNode.style.width = '900px';
     element.style.height = 'auto';
     try {
+        // Fill the page: the invoice is tall and narrow at 900px, which left wide side margins once
+        // shrunk onto A4. Lay it out wider (its boxes and table stretch, the height barely changes)
+        // until its shape matches the page. Capped, so very long invoices don't get tiny text.
+        let layoutWidth = 900;
+        for (let wTry = 900; wTry <= 1400; wTry += 20) {
+            layoutWidth = wTry;
+            documentNode.style.width = `${wTry}px`;
+            if (documentNode.offsetHeight / wTry <= fitRatio) break;
+        }
+        documentNode.style.width = `${layoutWidth}px`;
+
         // Capture the invoice itself, not the preview box (which is narrower and would cut it off).
-        // html2pdf lays the copy out at its page width, so that page is exactly 900px (238.125mm) wide;
+        // html2pdf lays its copy out at its page width, so that page is exactly layoutWidth px wide;
         // the PDF itself gets a normal A4 page below.
         const worker = html2pdf().set({
             margin: 0,
             image: { type: 'jpeg', quality: 0.98 },
             html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
-            jsPDF: { orientation: 'portrait', unit: 'mm', format: [900 * 25.4 / 96, 1200] }
+            jsPDF: { orientation: 'portrait', unit: 'mm', format: [layoutWidth * 25.4 / 96, 2000] }
         }).from(documentNode);
         const canvas = await worker.toCanvas().get('canvas');
         const pdf = await worker.toPdf().get('pdf');
         // Replace html2pdf's page split with a single page holding the whole invoice
         pdf.addPage('a4', 'portrait');
         while (pdf.getNumberOfPages() > 1) pdf.deletePage(1);
-        const page = { w: 210, h: 297, side: 5, top: 3 };
         const scale = Math.min((page.w - 2 * page.side) / canvas.width, (page.h - 2 * page.top) / canvas.height);
         const w = canvas.width * scale;
         const h = canvas.height * scale;
-        pdf.addImage(canvas.toDataURL('image/jpeg', 0.98), 'JPEG', (page.w - w) / 2, page.top, w, h);
+        pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', (page.w - w) / 2, page.top, w, h);
         return pdf;
     } finally {
         documentNode.style.transform = originalTransform;
