@@ -1078,11 +1078,11 @@ function generateInvoice() {
     
     const itemsHtml = invoiceData.items.map((item, index) => `
         <tr style="border-bottom: 2px solid #3b82f6; ${index % 2 === 0 ? 'background: #f0f9ff;' : 'background: white;'}">
-            <td style="padding: 14px 12px; text-align: left; font-weight: 700; color: #1e40af; border: 2px solid #3b82f6; background: linear-gradient(90deg, #dbeafe 0%, transparent 100%);">${index + 1}</td>
+            <td style="padding: 14px 12px; text-align: left; font-weight: 700; color: #1e40af; border: 2px solid #3b82f6; background: linear-gradient(90deg, #dbeafe 0%, rgba(219, 234, 254, 0) 100%);">${index + 1}</td>
             <td style="padding: 14px 12px; text-align: left; color: #1f2937; font-weight: 500; border: 2px solid #3b82f6; line-height: 1.5;" data-editable="itemDesc-${index}">${escapeHtml(item.description)}</td>
             <td style="padding: 14px 12px; text-align: center; color: #1a365d; font-weight: 700; border: 2px solid #3b82f6;" data-editable="itemQty-${index}">${item.qty}</td>
             <td style="padding: 14px 12px; text-align: right; color: #1a365d; font-weight: 700; border: 2px solid #3b82f6;" data-editable="itemRate-${index}">${currencySymbol}${parseFloat(item.rate).toFixed(2)}</td>
-            <td style="padding: 14px 12px; text-align: right; color: #1e40af; font-weight: 800; border: 2px solid #3b82f6; background: linear-gradient(90deg, transparent 0%, #dbeafe 100%);">${currencySymbol}${(item.qty * item.rate).toFixed(2)}</td>
+            <td style="padding: 14px 12px; text-align: right; color: #1e40af; font-weight: 800; border: 2px solid #3b82f6; background: linear-gradient(90deg, rgba(219, 234, 254, 0) 0%, #dbeafe 100%);">${currencySymbol}${(item.qty * item.rate).toFixed(2)}</td>
         </tr>
     `).join('');
     
@@ -1216,7 +1216,7 @@ function generateInvoice() {
         </div>
 
         <!-- Amount in Words -->
-        <div style="background: linear-gradient(135deg, #fef3c7 0%, #fcd34d 100%); border-left: 5px solid #f59e0b; padding: 8px 12px; margin-bottom: 0px; margin-top: 0px; border-radius: 8px; border: 2px solid #f59e0b; box-shadow: 0 2px 8px rgba(245, 158, 11, 0.2);">
+        <div style="background: linear-gradient(135deg, #fef3c7 0%, #fcd34d 100%); border-left: 5px solid #f59e0b; padding: 8px 12px; margin-bottom: 20px; margin-top: 0px; border-radius: 8px; border: 2px solid #f59e0b; box-shadow: 0 2px 8px rgba(245, 158, 11, 0.2);">
             <div style="font-size: 11px; color: #92400e; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px;" data-editable="custom:amountWordsLabel">${invoiceText('amountWordsLabel', '📝 Amount in Words')}</div>
             <div style="font-size: 13px; color: #78350f; font-weight: 700; font-style: italic; line-height: 1.3;">${amountWords}</div>
         </div>
